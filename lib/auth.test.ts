@@ -7,6 +7,7 @@ import {
   perEmailCodeLimit,
   sessionPrivacyHooks,
   signInCodePlugin,
+  verificationCleanupHooks,
 } from "./auth";
 import { emailKey } from "./email-rate-limit";
 import { CODE_VALID_MINUTES, SESSION_DAYS } from "./sign-in-settings";
@@ -40,6 +41,7 @@ function setup(
         seeded.push(user);
       }),
       ...sessionPrivacyHooks((task) => scheduled.push(task())),
+      ...verificationCleanupHooks((task) => scheduled.push(task())),
     },
     hooks: perEmailCodeLimit(SECRET, allowCode),
     plugins: [
@@ -150,6 +152,27 @@ describe("sign-in codes", () => {
     await expect(signIn(email, code)).rejects.toMatchObject({
       body: { code: "TOO_MANY_ATTEMPTS" },
     });
+  });
+
+  it("deletes expired codes when a new one is requested", async () => {
+    const { memory, requestCode, cleanupsDone } = setup();
+    await requestCode(email);
+    vi.setSystemTime(Date.now() + CODE_VALID_MINUTES * 60_000 + 1_000);
+    await requestCode("someone-else@example.com");
+    await cleanupsDone();
+    expect(memory.verification).toHaveLength(1);
+    expect(memory.verification[0].identifier).toContain(
+      "someone-else@example.com",
+    );
+  });
+
+  it("keeps codes that haven't expired", async () => {
+    const { memory, requestCode, cleanupsDone } = setup();
+    await requestCode(email);
+    vi.setSystemTime(Date.now() + CODE_VALID_MINUTES * 60_000 - 1_000);
+    await requestCode("someone-else@example.com");
+    await cleanupsDone();
+    expect(memory.verification).toHaveLength(2);
   });
 
   it("gives the same response whether or not the account exists", async () => {

@@ -93,6 +93,33 @@ export function sessionPrivacyHooks(
   };
 }
 
+/**
+ * Each new sign-in code deletes expired ones, which Better Auth would
+ * otherwise keep in `verifications` forever, like expired sessions.
+ */
+export function verificationCleanupHooks(
+  schedule: (task: () => Promise<unknown>) => void,
+): BetterAuthOptions["databaseHooks"] {
+  return {
+    verification: {
+      create: {
+        async after(_verification, context) {
+          const adapter = context?.context.adapter;
+          if (!adapter) return;
+          schedule(() =>
+            adapter.deleteMany({
+              model: "verification",
+              where: [
+                { field: "expiresAt", operator: "lt", value: new Date() },
+              ],
+            }),
+          );
+        },
+      },
+    },
+  };
+}
+
 // Only sign-in codes are sent by email (see signInCodePlugin), so only they
 // count. An invalid email doesn't match and is left to Better Auth to reject.
 const codeRequestSchema = z.object({
@@ -172,6 +199,13 @@ function createAuth() {
         after(() =>
           task().catch((error) =>
             console.error("Failed to delete expired sessions", error),
+          ),
+        ),
+      ),
+      ...verificationCleanupHooks((task) =>
+        after(() =>
+          task().catch((error) =>
+            console.error("Failed to delete expired sign-in codes", error),
           ),
         ),
       ),
