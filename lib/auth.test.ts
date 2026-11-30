@@ -4,23 +4,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   demoPlugin,
   onDemoUserCreated,
-  perEmailCodeLimit,
+  signInCodeLimits,
+  type SignInCodeLimits,
   sessionPrivacyHooks,
   signInCodePlugin,
   verificationCleanupHooks,
 } from "./auth";
 import { emailKey } from "./email-rate-limit";
-import { CODE_VALID_MINUTES, SESSION_DAYS } from "./sign-in-settings";
+import {
+  CODE_VALID_MINUTES,
+  DAILY_EMAIL_CAP,
+  EMAIL_RATE_LIMITED,
+  SESSION_DAYS,
+} from "./sign-in-settings";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SECRET = "test-secret-that-is-at-least-32-chars";
 
 // Runs the real sign-in code settings against an in-memory database.
-// `allowCode` stands in for the per-email limit; by default every request is
-// allowed.
-function setup(
-  allowCode: (key: string) => Promise<boolean> = async () => true,
-) {
+// `limits` stand in for the per-email limit and the daily cap; by default
+// every request is allowed.
+function setup(limits: Partial<SignInCodeLimits> = {}) {
   const sent: { email: string; code: string }[] = [];
   const seeded: { id: string; createdAt: Date }[] = [];
   // Cleanups the app runs after the response; tests await them instead.
@@ -43,7 +47,11 @@ function setup(
       ...sessionPrivacyHooks((task) => scheduled.push(task())),
       ...verificationCleanupHooks((task) => scheduled.push(task())),
     },
-    hooks: perEmailCodeLimit(SECRET, allowCode),
+    hooks: signInCodeLimits(SECRET, {
+      allowCode: async () => true,
+      reserveEmail: async () => true,
+      ...limits,
+    }),
     plugins: [
       signInCodePlugin((email, code) => sent.push({ email, code })),
       demoPlugin(),
@@ -202,9 +210,11 @@ describe("per-email limit on sign-in codes", () => {
 
   it("checks the limit under the email's key, not the email itself", async () => {
     const keys: string[] = [];
-    const { requestCode } = setup(async (key) => {
-      keys.push(key);
-      return true;
+    const { requestCode } = setup({
+      allowCode: async (key) => {
+        keys.push(key);
+        return true;
+      },
     });
     await requestCode(email);
     await requestCode(email.toUpperCase());
@@ -213,16 +223,19 @@ describe("per-email limit on sign-in codes", () => {
   });
 
   it("refuses with 429 and sends no code when the email is over the limit", async () => {
-    const { auth, sent } = setup(refuseAll);
+    const { auth, sent } = setup({ allowCode: refuseAll });
     await expect(
       auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } }),
-    ).rejects.toMatchObject({ statusCode: 429 });
+    ).rejects.toMatchObject({
+      statusCode: 429,
+      body: { code: EMAIL_RATE_LIMITED },
+    });
     expect(sent).toHaveLength(0);
   });
 
   it("refuses the same way whether or not the account exists", async () => {
     let allow = true;
-    const { auth, signInWithNewCode } = setup(async () => allow);
+    const { auth, signInWithNewCode } = setup({ allowCode: async () => allow });
     await signInWithNewCode(email);
     allow = false;
 
@@ -238,9 +251,11 @@ describe("per-email limit on sign-in codes", () => {
 
   it("leaves an invalid email to Better Auth, without counting it", async () => {
     const keys: string[] = [];
-    const { auth } = setup(async (key) => {
-      keys.push(key);
-      return true;
+    const { auth } = setup({
+      allowCode: async (key) => {
+        keys.push(key);
+        return true;
+      },
     });
     await expect(
       auth.api.sendVerificationOTP({
@@ -252,9 +267,11 @@ describe("per-email limit on sign-in codes", () => {
 
   it("doesn't count an email Better Auth rejects for surrounding spaces", async () => {
     const keys: string[] = [];
-    const { auth } = setup(async (key) => {
-      keys.push(key);
-      return true;
+    const { auth } = setup({
+      allowCode: async (key) => {
+        keys.push(key);
+        return true;
+      },
     });
     await expect(
       auth.api.sendVerificationOTP({
@@ -262,6 +279,65 @@ describe("per-email limit on sign-in codes", () => {
       }),
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(keys).toHaveLength(0);
+  });
+});
+
+describe("daily cap on sign-in emails", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const sendCode = (auth: ReturnType<typeof setup>["auth"], address: string) =>
+    auth.api
+      .sendVerificationOTP({ body: { email: address, type: "sign-in" } })
+      .catch((error: unknown) => error);
+
+  it("refuses with 503, sends no code and logs it when the cap is reached", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { auth, sent } = setup({ reserveEmail: async () => false });
+    expect(await sendCode(auth, email)).toMatchObject({
+      statusCode: 503,
+      body: { code: DAILY_EMAIL_CAP },
+    });
+    expect(sent).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith("Daily sign-in email cap reached");
+  });
+
+  it("doesn't use up a place when the per-email limit already refused", async () => {
+    const reserveEmail = vi.fn(async () => true);
+    const { auth } = setup({ allowCode: async () => false, reserveEmail });
+    expect(await sendCode(auth, email)).toMatchObject({
+      body: { code: EMAIL_RATE_LIMITED },
+    });
+    expect(reserveEmail).not.toHaveBeenCalled();
+  });
+
+  it("sends the code when both limits allow it", async () => {
+    const reserveEmail = vi.fn(async () => true);
+    const { requestCode } = setup({ reserveEmail });
+    await requestCode(email);
+    expect(reserveEmail).toHaveBeenCalledOnce();
+  });
+
+  it("refuses the same way whether or not the account exists", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let allow = true;
+    const { auth, signInWithNewCode } = setup({
+      reserveEmail: async () => allow,
+    });
+    await signInWithNewCode(email);
+    allow = false;
+    const existing = await sendCode(auth, email);
+    const unknown = await sendCode(auth, "someone-new@example.com");
+    expect(existing).toMatchObject({ statusCode: 503 });
+    expect(unknown).toEqual(existing);
+  });
+
+  it("doesn't count an invalid email", async () => {
+    const reserveEmail = vi.fn(async () => true);
+    const { auth } = setup({ reserveEmail });
+    expect(await sendCode(auth, "not-an-email")).toMatchObject({
+      statusCode: 400,
+    });
+    expect(reserveEmail).not.toHaveBeenCalled();
   });
 });
 

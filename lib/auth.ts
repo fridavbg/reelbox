@@ -12,12 +12,16 @@ import { sendSignInCode } from "./email";
 import {
   consumeCodeRequest,
   deleteOldCodeRequests,
+  deleteOldSignInEmails,
   emailKey,
+  reserveSignInEmail,
 } from "./email-rate-limit";
 import { serverEnv } from "./env";
 import {
   ALLOWED_ATTEMPTS,
   CODE_VALID_MINUTES,
+  DAILY_EMAIL_CAP,
+  EMAIL_RATE_LIMITED,
   SESSION_DAYS,
 } from "./sign-in-settings";
 
@@ -137,26 +141,44 @@ const codeRequestSchema = z.object({
   type: z.literal("sign-in"),
 });
 
+/** The limits a sign-in code request must pass, after Better Auth's per-IP limit. */
+export type SignInCodeLimits = {
+  /** Per email address; gets the email's key (see `emailKey`), never the address. */
+  allowCode: (key: string) => Promise<boolean>;
+  /** The daily cap across all addresses; reserves a place when it allows. */
+  reserveEmail: () => Promise<boolean>;
+};
+
 /**
- * Limits sign-in code requests per email address, on top of Better Auth's
- * per-IP limit. `allowCode` gets the email's key (see `emailKey`), never the
- * address. It runs before Better Auth looks up the user, so the refusal is the
- * same whether or not the account exists.
+ * Checks sign-in code requests against the per-email limit, then the daily
+ * cap, so a request the per-email limit refuses never uses up a place under
+ * the cap. Each refusal has its own `code`, which the form turns into its
+ * message. Both checks run before Better Auth looks up the user, so the
+ * refusal is the same whether or not the account exists.
  */
-export function perEmailCodeLimit(
+export function signInCodeLimits(
   secret: string,
-  allowCode: (key: string) => Promise<boolean>,
+  limits: SignInCodeLimits,
 ): BetterAuthOptions["hooks"] {
   return {
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path !== "/email-otp/send-verification-otp") return;
       const request = codeRequestSchema.safeParse(ctx.body);
       if (!request.success) return;
-      if (!(await allowCode(emailKey(request.data.email, secret)))) {
-        // Same status and message as Better Auth's per-IP limit, so the form
-        // shows its usual "Too many tries".
+      if (!(await limits.allowCode(emailKey(request.data.email, secret)))) {
         throw new APIError("TOO_MANY_REQUESTS", {
-          message: "Too many requests. Please try again later.",
+          message: "Too many sign-in codes for this email.",
+          code: EMAIL_RATE_LIMITED,
+        });
+      }
+      if (!(await limits.reserveEmail())) {
+        // Logged, so a reached cap shows in the hosting logs: until it
+        // frees up, nobody can sign in by email.
+        console.warn("Daily sign-in email cap reached");
+        // 503, not 429: it isn't this user's fault.
+        throw new APIError("SERVICE_UNAVAILABLE", {
+          message: "Sign-in emails are paused for now.",
+          code: DAILY_EMAIL_CAP,
         });
       }
     }),
@@ -190,13 +212,23 @@ function createAuth() {
     // Serverless instances don't share memory, so counters live in Postgres.
     rateLimit: { storage: "database" },
     session: { expiresIn: SESSION_DAYS * 24 * 60 * 60 },
-    hooks: perEmailCodeLimit(env.BETTER_AUTH_SECRET, async (key) => {
-      const now = new Date();
-      const allowed = await consumeCodeRequest(db(), key, now);
-      afterResponse("Failed to delete old code request counts", () =>
-        deleteOldCodeRequests(db(), now),
-      );
-      return allowed;
+    hooks: signInCodeLimits(env.BETTER_AUTH_SECRET, {
+      async allowCode(key) {
+        const now = new Date();
+        const allowed = await consumeCodeRequest(db(), key, now);
+        afterResponse("Failed to delete old code request counts", () =>
+          deleteOldCodeRequests(db(), now),
+        );
+        return allowed;
+      },
+      async reserveEmail() {
+        const now = new Date();
+        const allowed = await reserveSignInEmail(db(), now);
+        afterResponse("Failed to delete old sign-in email counts", () =>
+          deleteOldSignInEmails(db(), now),
+        );
+        return allowed;
+      },
     }),
     databaseHooks: {
       ...onDemoUserCreated(async (user) => {

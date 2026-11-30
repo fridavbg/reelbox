@@ -17,3 +17,9 @@ export const CODES_PER_EMAIL_PER_HOUR = 5;
  * Gmail quota (about 500 a day), which other projects on the account share.
  */
 export const SIGN_IN_EMAILS_PER_DAY = 300;
+
+/** Error code when an email address has requested too many sign-in codes. */
+export const EMAIL_RATE_LIMITED = "EMAIL_RATE_LIMITED";
+
+/** Error code when the daily cap on sign-in emails is reached. */
+export const DAILY_EMAIL_CAP = "DAILY_EMAIL_CAP";
