@@ -4,15 +4,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   demoPlugin,
   onDemoUserCreated,
+  perEmailCodeLimit,
   sessionPrivacyHooks,
   signInCodePlugin,
 } from "./auth";
+import { emailKey } from "./email-rate-limit";
 import { CODE_VALID_MINUTES, SESSION_DAYS } from "./sign-in-settings";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SECRET = "test-secret-that-is-at-least-32-chars";
 
 // Runs the real sign-in code settings against an in-memory database.
-function setup() {
+// `allowCode` stands in for the per-email limit; by default every request is
+// allowed.
+function setup(
+  allowCode: (key: string) => Promise<boolean> = async () => true,
+) {
   const sent: { email: string; code: string }[] = [];
   const seeded: { id: string; createdAt: Date }[] = [];
   // Cleanups the app runs after the response; tests await them instead.
@@ -24,7 +31,7 @@ function setup() {
     verification: [],
   };
   const auth = betterAuth({
-    secret: "test-secret-that-is-at-least-32-chars",
+    secret: SECRET,
     baseURL: "http://localhost:3000",
     database: memoryAdapter(memory),
     session: { expiresIn: (SESSION_DAYS * DAY_MS) / 1000 },
@@ -34,6 +41,7 @@ function setup() {
       }),
       ...sessionPrivacyHooks((task) => scheduled.push(task())),
     },
+    hooks: perEmailCodeLimit(SECRET, allowCode),
     plugins: [
       signInCodePlugin((email, code) => sent.push({ email, code })),
       demoPlugin(),
@@ -152,6 +160,58 @@ describe("sign-in codes", () => {
     const existing = await requestCode(email);
     const unknown = await requestCode("someone-new@example.com");
     expect(existing.response).toEqual(unknown.response);
+  });
+});
+
+describe("per-email limit on sign-in codes", () => {
+  const refuseAll = async () => false;
+
+  it("checks the limit under the email's key, not the email itself", async () => {
+    const keys: string[] = [];
+    const { requestCode } = setup(async (key) => {
+      keys.push(key);
+      return true;
+    });
+    await requestCode(email);
+    expect(keys).toEqual([emailKey(email, SECRET)]);
+  });
+
+  it("refuses with 429 and sends no code when the email is over the limit", async () => {
+    const { auth, sent } = setup(refuseAll);
+    await expect(
+      auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } }),
+    ).rejects.toMatchObject({ statusCode: 429 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it("refuses the same way whether or not the account exists", async () => {
+    let allow = true;
+    const { auth, signInWithNewCode } = setup(async () => allow);
+    await signInWithNewCode(email);
+    allow = false;
+
+    const refusal = (address: string) =>
+      auth.api
+        .sendVerificationOTP({ body: { email: address, type: "sign-in" } })
+        .catch((error: unknown) => error);
+    const existing = await refusal(email);
+    const unknown = await refusal("someone-new@example.com");
+    expect(existing).toMatchObject({ statusCode: 429 });
+    expect(unknown).toEqual(existing);
+  });
+
+  it("leaves an invalid email to Better Auth, without counting it", async () => {
+    const keys: string[] = [];
+    const { auth } = setup(async (key) => {
+      keys.push(key);
+      return true;
+    });
+    await expect(
+      auth.api.sendVerificationOTP({
+        body: { email: "not-an-email", type: "sign-in" },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(keys).toHaveLength(0);
   });
 });
 
