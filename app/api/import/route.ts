@@ -1,10 +1,16 @@
-import { Prisma } from "@/generated/prisma/client";
 import { demoAnchor } from "@/lib/demo/demo-anchor";
 import { isSampleUpload } from "@/lib/demo/sample-upload-check";
+import {
+  ImportConflictError,
+  ImportRateLimitError,
+  LibraryFullError,
+} from "@/lib/import/import-errors";
 import {
   DEMO_CANT_IMPORT,
   IMPORT_ALREADY_RUNNING,
   IMPORT_FAILED,
+  IMPORT_RATE_LIMITED,
+  LIBRARY_FULL,
   UPLOAD_TOO_LARGE,
   UPLOAD_UNREADABLE,
 } from "@/lib/import/import-messages";
@@ -69,13 +75,18 @@ export async function POST(request: Request) {
   try {
     return Response.json(await saveImport(user.id, input));
   } catch (error) {
-    // Two imports at once: the unique constraints stopped the later one.
-    if (
-      error instanceof Prisma.PrismaClientKnownRequestError &&
-      error.code === "P2002"
-    ) {
-      console.warn("Import stopped by a unique constraint", error.meta);
+    if (error instanceof ImportConflictError) {
       return failure(409, IMPORT_ALREADY_RUNNING);
+    }
+    if (error instanceof ImportRateLimitError) {
+      // The page shows the time in the user's own time zone.
+      return Response.json(
+        { error: IMPORT_RATE_LIMITED, retryAt: error.retryAt.toISOString() },
+        { status: 429 },
+      );
+    }
+    if (error instanceof LibraryFullError) {
+      return failure(422, LIBRARY_FULL);
     }
     console.error("Import failed", error);
     return failure(500, IMPORT_FAILED);

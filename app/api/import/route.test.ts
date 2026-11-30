@@ -1,10 +1,16 @@
 import { gzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { Prisma } from "@/generated/prisma/client";
+import {
+  ImportConflictError,
+  ImportRateLimitError,
+  LibraryFullError,
+} from "@/lib/import/import-errors";
 import {
   DEMO_CANT_IMPORT,
   IMPORT_ALREADY_RUNNING,
   IMPORT_FAILED,
+  IMPORT_RATE_LIMITED,
+  LIBRARY_FULL,
   UPLOAD_TOO_LARGE,
   UPLOAD_UNREADABLE,
 } from "@/lib/import/import-messages";
@@ -163,18 +169,29 @@ describe("POST /api/import", () => {
     await expectError(await POST(bomb), 413, UPLOAD_TOO_LARGE);
   });
 
-  it("answers 409 when another import added the same saves first", async () => {
-    saveImportMock.mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError("Unique constraint failed", {
-        code: "P2002",
-        clientVersion: "7.10.0",
-      }),
-    );
+  it("answers 409 when another import is still running", async () => {
+    saveImportMock.mockRejectedValue(new ImportConflictError());
     const response = await POST(gzipped(upload));
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ error: IMPORT_ALREADY_RUNNING });
-    // Logged, so a 409 that isn't a parallel import still shows up in the logs.
-    expect(console.warn).toHaveBeenCalled();
+  });
+
+  it("answers 429 with the time the next import is allowed", async () => {
+    const retryAt = new Date("2026-12-01T15:42:00.000Z");
+    saveImportMock.mockRejectedValue(new ImportRateLimitError(retryAt));
+    const response = await POST(gzipped(upload));
+    expect(response.status).toBe(429);
+    expect(await response.json()).toEqual({
+      error: IMPORT_RATE_LIMITED,
+      retryAt: "2026-12-01T15:42:00.000Z",
+    });
+  });
+
+  it("answers 422 when the library would hold too many saves", async () => {
+    saveImportMock.mockRejectedValue(new LibraryFullError(30_000));
+    const response = await POST(gzipped(upload));
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: LIBRARY_FULL });
   });
 
   it("hides other errors from the user and logs them", async () => {
