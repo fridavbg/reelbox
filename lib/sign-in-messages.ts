@@ -29,7 +29,7 @@ export const EMAIL_RATE_LIMITED_MESSAGE =
   "Too many codes for this email. Wait up to an hour, then try again.";
 /** The daily cap on sign-in emails across all addresses was reached. */
 export const DAILY_CAP_MESSAGE =
-  "We can't send sign-in codes right now. Try again tomorrow, or try the demo.";
+  "Sign-in emails are paused for everyone right now. Try again tomorrow, or try the demo.";
 export const SEND_FAILED =
   "We couldn't send the code. Check your connection and try again.";
 export const DEMO_FAILED =
