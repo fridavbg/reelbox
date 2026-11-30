@@ -154,16 +154,27 @@ describe("sign-in codes", () => {
     });
   });
 
-  it("deletes expired codes when a new one is requested", async () => {
+  it("deletes codes that expired over a day ago when a new one is requested", async () => {
     const { memory, requestCode, cleanupsDone } = setup();
     await requestCode(email);
-    vi.setSystemTime(Date.now() + CODE_VALID_MINUTES * 60_000 + 1_000);
+    vi.setSystemTime(Date.now() + CODE_VALID_MINUTES * 60_000 + DAY_MS + 1_000);
     await requestCode("someone-else@example.com");
     await cleanupsDone();
     expect(memory.verification).toHaveLength(1);
     expect(memory.verification[0].identifier).toContain(
       "someone-else@example.com",
     );
+  });
+
+  it("keeps recently expired codes, so they still say they've expired", async () => {
+    const { requestCode, signIn, cleanupsDone } = setup();
+    const { code } = await requestCode(email);
+    vi.setSystemTime(Date.now() + CODE_VALID_MINUTES * 60_000 + 1_000);
+    await requestCode("someone-else@example.com");
+    await cleanupsDone();
+    await expect(signIn(email, code)).rejects.toMatchObject({
+      body: { code: "OTP_EXPIRED" },
+    });
   });
 
   it("keeps codes that haven't expired", async () => {
@@ -196,7 +207,9 @@ describe("per-email limit on sign-in codes", () => {
       return true;
     });
     await requestCode(email);
-    expect(keys).toEqual([emailKey(email, SECRET)]);
+    await requestCode(email.toUpperCase());
+    // Both spellings reach the same inbox, so they share one count.
+    expect(keys).toEqual([emailKey(email, SECRET), emailKey(email, SECRET)]);
   });
 
   it("refuses with 429 and sends no code when the email is over the limit", async () => {
@@ -232,6 +245,20 @@ describe("per-email limit on sign-in codes", () => {
     await expect(
       auth.api.sendVerificationOTP({
         body: { email: "not-an-email", type: "sign-in" },
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(keys).toHaveLength(0);
+  });
+
+  it("doesn't count an email Better Auth rejects for surrounding spaces", async () => {
+    const keys: string[] = [];
+    const { auth } = setup(async (key) => {
+      keys.push(key);
+      return true;
+    });
+    await expect(
+      auth.api.sendVerificationOTP({
+        body: { email: ` ${email}`, type: "sign-in" },
       }),
     ).rejects.toMatchObject({ statusCode: 400 });
     expect(keys).toHaveLength(0);
