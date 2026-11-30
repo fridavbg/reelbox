@@ -108,6 +108,8 @@ describe("failureMessage", () => {
     expect(
       failureMessage({ code: DAILY_EMAIL_CAP, status: 503 }, messages),
     ).toBe(DAILY_CAP_MESSAGE);
+    // Says it isn't the user's fault, and what to do instead.
+    expect(DAILY_CAP_MESSAGE).toContain("for everyone");
     expect(DAILY_CAP_MESSAGE).toContain("try the demo");
   });
 });

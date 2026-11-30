@@ -5,12 +5,14 @@ import {
   SIGN_IN_EMAILS_PER_DAY,
 } from "./sign-in-settings";
 
-const WINDOW_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+// How long the per-email limit and the daily cap count requests.
+const CODE_WINDOW_MS = 60 * 60 * 1000;
+const CAP_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-// Any fixed number works, as long as no other code takes an advisory lock
-// with it. Only the daily cap does.
-const DAILY_CAP_LOCK = 72;
+// Advisory locks share one set of numbers across the whole database, so the
+// daily cap uses a large, arbitrary one that nothing else picks by accident.
+// (Prisma Migrate uses 72707369; Better Auth uses none.)
+const DAILY_CAP_LOCK = 4_820_317_265;
 
 /** The parts of the Prisma client the limiter uses, so tests can pass their own. */
 export type RateLimitClient = Pick<
@@ -38,7 +40,7 @@ export async function consumeCodeRequest(
   key: string,
   now: Date,
 ): Promise<boolean> {
-  const windowEnded = new Date(now.getTime() - WINDOW_MS);
+  const windowEnded = new Date(now.getTime() - CODE_WINDOW_MS);
   // One statement, so requests at the same moment can't all read a count
   // below the limit before any of them adds to it.
   const [row] = await client.$queryRaw<{ count: number }[]>`
@@ -63,7 +65,7 @@ export async function deleteOldCodeRequests(
   now: Date,
 ): Promise<void> {
   await client.emailRateLimit.deleteMany({
-    where: { windowStart: { lte: new Date(now.getTime() - WINDOW_MS) } },
+    where: { windowStart: { lte: new Date(now.getTime() - CODE_WINDOW_MS) } },
   });
 }
 
@@ -80,9 +82,9 @@ export async function reserveSignInEmail(
   return client.$transaction(async (tx) => {
     // Requests wait here for each other until the transaction ends, so two of
     // them can't both count 299 and both send.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${DAILY_CAP_LOCK})`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${DAILY_CAP_LOCK}::bigint)`;
     const sent = await tx.signInEmail.count({
-      where: { sentAt: { gt: new Date(now.getTime() - DAY_MS) } },
+      where: { sentAt: { gt: new Date(now.getTime() - CAP_WINDOW_MS) } },
     });
     if (sent >= SIGN_IN_EMAILS_PER_DAY) return false;
     await tx.signInEmail.create({ data: { sentAt: now } });
@@ -96,6 +98,6 @@ export async function deleteOldSignInEmails(
   now: Date,
 ): Promise<void> {
   await client.signInEmail.deleteMany({
-    where: { sentAt: { lte: new Date(now.getTime() - DAY_MS) } },
+    where: { sentAt: { lte: new Date(now.getTime() - CAP_WINDOW_MS) } },
   });
 }

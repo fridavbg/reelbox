@@ -108,6 +108,9 @@ describe("SignInForm when a limit refuses the code", () => {
     render(<SignInForm />);
     await sendCode();
     expect(await screen.findByText(DAILY_CAP_MESSAGE)).toBeTruthy();
+    // The form stays on the email step, where the demo the message points to
+    // is; the code step has no demo button.
+    expect(screen.queryByLabelText("Sign-in code")).toBeNull();
     expect(screen.getByRole("button", { name: /demo/i })).toBeTruthy();
   });
 
