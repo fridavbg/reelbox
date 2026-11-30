@@ -2,6 +2,7 @@
 // nothing, so the page adds IMPORT_UNCHANGED below the message (see
 // unchangedNote).
 
+import { z } from "zod";
 import {
   MAX_IMPORTS_PER_HOUR,
   MAX_REQUEST_BYTES,
@@ -42,6 +43,24 @@ export function uploadSizeError(
   return compressedBytes > limit ? UPLOAD_TOO_LARGE : undefined;
 }
 
+const rateLimitBody = z.object({ retryAt: z.iso.datetime() });
+
+/**
+ * The hourly import limit's message with the time the next import is allowed,
+ * as the user's clock shows it.
+ *
+ * @param retryAt - When the next import is allowed.
+ * @param timeZone - The browser's time zone; tests pass their own.
+ */
+function importLimitMessage(retryAt: Date, timeZone?: string) {
+  const time = new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone,
+  }).format(retryAt);
+  return `You've imported ${MAX_IMPORTS_PER_HOUR} times in the last hour. You can import again at ${time}.`;
+}
+
 /**
  * Turns a failed answer from POST /api/import into a message for the page.
  * The hosting rejects too-large requests before they reach the route, with a
@@ -49,9 +68,20 @@ export function uploadSizeError(
  *
  * @param status - The response's HTTP status code.
  * @param body - The response body, parsed as JSON if possible.
+ * @param timeZone - For the hourly limit's time; the browser's by default.
  * @returns The route's own message, or a general one for unknown answers.
  */
-export function importErrorMessage(status: number, body: unknown) {
+export function importErrorMessage(
+  status: number,
+  body: unknown,
+  timeZone?: string,
+) {
+  if (status === 429) {
+    const limit = rateLimitBody.safeParse(body);
+    if (limit.success) {
+      return importLimitMessage(new Date(limit.data.retryAt), timeZone);
+    }
+  }
   const error = (body as { error?: unknown } | null)?.error;
   if (typeof error === "string") return error;
   return status === 413 ? UPLOAD_TOO_LARGE : IMPORT_FAILED;
