@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Prisma } from "@/generated/prisma/client";
 import type { ParsedPost } from "@/lib/export/parse-export";
+import { parsedPost } from "@/test/parsed-post";
 import { allMigrations, pgliteClient } from "@/test/pglite";
 import type { ImportInput } from "./build-import";
 import {
@@ -18,18 +20,7 @@ const start = new Date("2026-12-01T12:00:00Z");
 const later = (ms: number) => new Date(start.getTime() + ms);
 
 const post = (shortcode: string, caption: string | null = null) =>
-  ({
-    shortcode,
-    url: `https://www.instagram.com/reel/${shortcode}/`,
-    kind: "REEL",
-    caption,
-    creatorUsername: "creator",
-    creatorName: null,
-    creatorUrl: "https://www.instagram.com/creator",
-    hashtags: [],
-    fbid: null,
-    savedAt: new Date("2026-11-01T00:00:00Z"),
-  }) satisfies ParsedPost;
+  parsedPost(shortcode, { caption });
 
 const input = (...posts: ParsedPost[]): ImportInput => ({
   posts,
@@ -53,6 +44,40 @@ beforeEach(async () => {
     ],
   });
 });
+
+/**
+ * The test database, with `createMany` on posts replaced inside the import's
+ * transaction, to make the writes fail in a controlled way.
+ */
+function withPostWrites(
+  createMany: (
+    tx: Prisma.TransactionClient,
+    args: Prisma.PostCreateManyArgs,
+  ) => Promise<unknown>,
+): SaveImportClient {
+  return {
+    $transaction: ((
+      fn: (tx: Prisma.TransactionClient) => unknown,
+      options?: { timeout?: number },
+    ) =>
+      db.client.$transaction(
+        (tx) =>
+          fn(
+            new Proxy(tx, {
+              get: (target, prop, receiver) =>
+                prop === "post"
+                  ? {
+                      ...target.post,
+                      createMany: (args: Prisma.PostCreateManyArgs) =>
+                        createMany(target, args),
+                    }
+                  : Reflect.get(target, prop, receiver),
+            }),
+          ) as Promise<unknown>,
+        options,
+      )) as SaveImportClient["$transaction"],
+  };
+}
 
 /** Imports one new save per call, so each import writes something. */
 let shortcodeCount = 0;
@@ -86,16 +111,41 @@ describe("saveImport's hourly limit", () => {
     await expect(importOnce(start)).resolves.toBeTruthy();
   });
 
-  it("doesn't count an import that failed", async () => {
-    // Postgres refuses a NUL character in text, so this import rolls back.
-    const failing = input(post("Broken", "bad \u0000 caption"));
+  it("doesn't count an import that failed during its writes", async () => {
+    const broken = new Error("write failed");
+    // The saves are written, then the import fails, so it all rolls back.
+    const failing = withPostWrites(async (tx, args) => {
+      await tx.post.createMany(args);
+      throw broken;
+    });
     for (let i = 0; i < MAX_IMPORTS_PER_HOUR; i++) {
       await expect(
-        saveImport(userId, failing, start, db.client),
-      ).rejects.toBeTruthy();
+        saveImport(userId, input(post(`Broken${i}`)), start, failing),
+      ).rejects.toBe(broken);
     }
+    expect(await db.client.post.count()).toBe(0);
     expect(await db.client.import.count()).toBe(0);
     await expect(importOnce(start)).resolves.toBeTruthy();
+  });
+
+  it("says when the next import is allowed even with more imports in the hour than the limit", async () => {
+    // E.g. after the limit was lowered: the oldest imports must age out
+    // until fewer than the limit are left.
+    const extra = 2;
+    await db.client.import.createMany({
+      data: Array.from({ length: MAX_IMPORTS_PER_HOUR + extra }, (_, i) => ({
+        userId,
+        importedAt: later(i * 60_000),
+        earliestSavedAt: start,
+        latestSavedAt: start,
+        newCount: 0,
+        duplicateCount: 0,
+        invalidCount: 0,
+      })),
+    });
+    await expect(importOnce(later(10 * 60_000))).rejects.toMatchObject({
+      retryAt: later(extra * 60_000 + HOUR_MS),
+    });
   });
 
   it("writes nothing when it refuses", async () => {
@@ -157,6 +207,23 @@ describe("saveImport's limit on saves per account", () => {
     expect(await db.client.import.count({ where: { userId } })).toBe(1);
   });
 
+  it("still allows a re-import that adds no saves to a library over the limit", async () => {
+    await saveImport(userId, input(post("A"), post("B")), start, db.client, {
+      maxSaves: 2,
+    });
+    // The limit is now below the library, e.g. after it was lowered.
+    await expect(
+      saveImport(userId, input(post("A"), post("B")), later(1), db.client, {
+        maxSaves: 1,
+      }),
+    ).resolves.toMatchObject({ newCount: 0 });
+    await expect(
+      saveImport(userId, input(post("C")), later(2), db.client, {
+        maxSaves: 1,
+      }),
+    ).rejects.toBeInstanceOf(LibraryFullError);
+  });
+
   it("doesn't count another user's saves", async () => {
     await saveImport(
       otherUserId,
@@ -178,19 +245,18 @@ describe("saveImport's limit on saves per account", () => {
 });
 
 describe("saveImport when two imports run at once", () => {
-  it("turns a unique constraint error into ImportConflictError", async () => {
-    const conflict = new Prisma.PrismaClientKnownRequestError(
-      "Unique constraint failed",
-      { code: "P2002", clientVersion: "test" },
-    );
-    const client = {
-      $transaction: async () => {
-        throw conflict;
-      },
-    } as unknown as SaveImportClient;
+  it("turns a real unique constraint conflict into ImportConflictError", async () => {
+    // Another import adds the same save between this one's read and its
+    // write, which only the unique constraint can catch.
+    const racing = withPostWrites(async (tx, args) => {
+      const [first] = [args.data].flat();
+      await tx.post.create({ data: { ...first, id: randomUUID() } });
+      return tx.post.createMany(args);
+    });
     await expect(
-      saveImport(userId, input(post("Any")), start, client),
+      saveImport(userId, input(post("Same")), start, racing),
     ).rejects.toBeInstanceOf(ImportConflictError);
+    expect(await db.client.post.count()).toBe(0);
   });
 
   it("passes other errors on unchanged", async () => {

@@ -59,10 +59,9 @@ describe("importErrorMessage for the hourly import limit", () => {
   });
 
   it("falls back to the route's message without a readable time", () => {
-    const { retryAt: _, ...noTime } = body;
-    expect(importErrorMessage(429, noTime, "Europe/Stockholm")).toBe(
-      IMPORT_RATE_LIMITED,
-    );
+    expect(
+      importErrorMessage(429, { error: body.error }, "Europe/Stockholm"),
+    ).toBe(IMPORT_RATE_LIMITED);
     expect(
       importErrorMessage(429, { ...body, retryAt: "soon" }, "Europe/Stockholm"),
     ).toBe(IMPORT_RATE_LIMITED);
