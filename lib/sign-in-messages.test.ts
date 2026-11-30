@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { DAILY_EMAIL_CAP, EMAIL_RATE_LIMITED } from "./sign-in-settings";
 import {
+  DAILY_CAP_MESSAGE,
+  EMAIL_RATE_LIMITED_MESSAGE,
   RATE_LIMITED,
   SIGN_IN_CONNECTION_FAILED,
   codeError,
@@ -92,5 +95,19 @@ describe("failureMessage", () => {
 
   it("asks to wait when rate limited", () => {
     expect(failureMessage({ status: 429 }, messages)).toBe(RATE_LIMITED);
+  });
+
+  it("says the per-email limit can last up to an hour", () => {
+    expect(
+      failureMessage({ code: EMAIL_RATE_LIMITED, status: 429 }, messages),
+    ).toBe(EMAIL_RATE_LIMITED_MESSAGE);
+    expect(EMAIL_RATE_LIMITED_MESSAGE).toContain("up to an hour");
+  });
+
+  it("points to the demo when the daily cap is reached", () => {
+    expect(
+      failureMessage({ code: DAILY_EMAIL_CAP, status: 503 }, messages),
+    ).toBe(DAILY_CAP_MESSAGE);
+    expect(DAILY_CAP_MESSAGE).toContain("try the demo");
   });
 });

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { NETWORK_ERROR, UNEXPECTED_ERROR } from "./auth-call";
-import { CODE_VALID_MINUTES } from "./sign-in-settings";
+import {
+  CODE_VALID_MINUTES,
+  DAILY_EMAIL_CAP,
+  EMAIL_RATE_LIMITED,
+} from "./sign-in-settings";
 
 const emailSchema = z.email();
 const codeSchema = z.string().regex(/^\d{6}$/);
@@ -20,6 +24,12 @@ export function codeError(code: string): string | undefined {
 
 export const RATE_LIMITED =
   "Too many tries. Wait a few minutes, then try again.";
+/** The per-email limit (5 codes an hour) refused a code. */
+export const EMAIL_RATE_LIMITED_MESSAGE =
+  "Too many codes for this email. Wait up to an hour, then try again.";
+/** The daily cap on sign-in emails across all addresses was reached. */
+export const DAILY_CAP_MESSAGE =
+  "We can't send sign-in codes right now. Try again tomorrow, or try the demo.";
 export const SEND_FAILED =
   "We couldn't send the code. Check your connection and try again.";
 export const DEMO_FAILED =
@@ -83,6 +93,9 @@ export function failureMessage(
   failure: SignInFailure,
   messages: { connection: string; unexpected: string },
 ): string {
+  // The code first: the per-IP and per-email limits are both a 429.
+  if (failure.code === EMAIL_RATE_LIMITED) return EMAIL_RATE_LIMITED_MESSAGE;
+  if (failure.code === DAILY_EMAIL_CAP) return DAILY_CAP_MESSAGE;
   if (failure.status === 429) return RATE_LIMITED;
   return failure.code === UNEXPECTED_ERROR
     ? messages.unexpected
