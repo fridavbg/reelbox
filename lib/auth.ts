@@ -1,12 +1,19 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { anonymous, emailOTP } from "better-auth/plugins";
 import { after } from "next/server";
+import { z } from "zod";
 import { db } from "./db";
 import { demoAnchor } from "./demo/demo-anchor";
 import { deleteExpiredDemoUsers, seedDemoUser } from "./demo/demo-users";
 import { sendSignInCode } from "./email";
+import {
+  consumeCodeRequest,
+  deleteOldCodeRequests,
+  emailKey,
+} from "./email-rate-limit";
 import { serverEnv } from "./env";
 import {
   ALLOWED_ATTEMPTS,
@@ -86,6 +93,39 @@ export function sessionPrivacyHooks(
   };
 }
 
+// Only sign-in codes are sent by email (see signInCodePlugin), so only they
+// count. An invalid email doesn't match and is left to Better Auth to reject.
+const codeRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email()),
+  type: z.literal("sign-in"),
+});
+
+/**
+ * Limits sign-in code requests per email address, on top of Better Auth's
+ * per-IP limit. `allowCode` gets the email's key (see `emailKey`), never the
+ * address. It runs before Better Auth looks up the user, so the refusal is the
+ * same whether or not the account exists.
+ */
+export function perEmailCodeLimit(
+  secret: string,
+  allowCode: (key: string) => Promise<boolean>,
+): BetterAuthOptions["hooks"] {
+  return {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path !== "/email-otp/send-verification-otp") return;
+      const request = codeRequestSchema.safeParse(ctx.body);
+      if (!request.success) return;
+      if (!(await allowCode(emailKey(request.data.email, secret)))) {
+        // Same status and message as Better Auth's per-IP limit, so the form
+        // shows its usual "Too many tries".
+        throw new APIError("TOO_MANY_REQUESTS", {
+          message: "Too many requests. Please try again later.",
+        });
+      }
+    }),
+  };
+}
+
 function createAuth() {
   const env = serverEnv();
 
@@ -107,6 +147,16 @@ function createAuth() {
     // Serverless instances don't share memory, so counters live in Postgres.
     rateLimit: { storage: "database" },
     session: { expiresIn: SESSION_DAYS * 24 * 60 * 60 },
+    hooks: perEmailCodeLimit(env.BETTER_AUTH_SECRET, async (key) => {
+      const now = new Date();
+      const allowed = await consumeCodeRequest(db(), key, now);
+      after(() =>
+        deleteOldCodeRequests(db(), now).catch((error) =>
+          console.error("Failed to delete old code request counts", error),
+        ),
+      );
+      return allowed;
+    }),
     databaseHooks: {
       ...onDemoUserCreated(async (user) => {
         await seedDemoUser(user.id, demoAnchor(user.createdAt));
