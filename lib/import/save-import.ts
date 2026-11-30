@@ -1,5 +1,8 @@
+import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { buildImport, type ImportInput } from "./build-import";
+import { ImportConflictError, ImportRateLimitError } from "./import-errors";
+import { MAX_IMPORTS_PER_HOUR } from "./import-settings";
 import { insertInBatches } from "./insert-in-batches";
 
 /**
@@ -8,24 +11,75 @@ import { insertInBatches } from "./insert-in-batches";
  */
 const TRANSACTION_TIMEOUT_MS = 30_000;
 
+const HOUR_MS = 60 * 60 * 1000;
+
+/** The part of the Prisma client `saveImport` uses, so tests can pass their own. */
+export type SaveImportClient = Pick<PrismaClient, "$transaction">;
+
 /**
- * Imports parsed saves for one user, all or nothing. The library is read
- * inside the same transaction as the writes, and the unique constraints on
- * posts and tags still stop duplicates if two imports run at once: the later
- * one fails and changes nothing.
+ * Imports parsed saves for one user, all or nothing. One import per user runs
+ * at a time, and only `MAX_IMPORTS_PER_HOUR` successful imports count per
+ * hour; both are checked inside the transaction, before anything is written.
  *
  * @param userId - The signed-in user the saves belong to.
  * @param input - The cleaned export sent by the browser.
+ * @param now - The import's time, also used for the hourly limit.
+ * @param client - The database; tests pass their own.
  * @returns The counts for the import summary.
+ * @throws {ImportConflictError} If another import by the user is running.
+ * @throws {ImportRateLimitError} If the user has imported too often.
  * @throws If any write fails; nothing is saved then.
  */
 export async function saveImport(
   userId: string,
   input: ImportInput,
   now = new Date(),
+  client: SaveImportClient = db(),
 ) {
-  return db().$transaction(
+  try {
+    return await importInTransaction(client, userId, input, now);
+  } catch (error) {
+    // The lock should stop a second import first; the unique constraints on
+    // posts and tags are the backup if it ever doesn't.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      throw new ImportConflictError();
+    }
+    throw error;
+  }
+}
+
+function importInTransaction(
+  client: SaveImportClient,
+  userId: string,
+  input: ImportInput,
+  now: Date,
+) {
+  return client.$transaction(
     async (tx) => {
+      // One lock per user, held until the transaction ends. "Try" answers at
+      // once instead of waiting, so a second import is refused, not queued.
+      const [{ locked }] = await tx.$queryRaw<{ locked: boolean }[]>`
+        SELECT pg_try_advisory_xact_lock(hashtextextended(${`import:${userId}`}, 0)) AS locked`;
+      if (!locked) throw new ImportConflictError();
+
+      // Only successful imports leave a row, so failed ones don't count.
+      const recent = await tx.import.findMany({
+        where: {
+          userId,
+          importedAt: { gt: new Date(now.getTime() - HOUR_MS) },
+        },
+        select: { importedAt: true },
+        orderBy: { importedAt: "asc" },
+      });
+      if (recent.length >= MAX_IMPORTS_PER_HOUR) {
+        throw new ImportRateLimitError(
+          new Date(recent[0].importedAt.getTime() + HOUR_MS),
+        );
+      }
+
       const posts = await tx.post.findMany({
         where: { userId },
         select: {
