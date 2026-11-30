@@ -2,7 +2,11 @@
 // nothing, so the page adds IMPORT_UNCHANGED below the message (see
 // unchangedNote).
 
-import { MAX_REQUEST_BYTES } from "./import-settings";
+import {
+  MAX_IMPORTS_PER_HOUR,
+  MAX_REQUEST_BYTES,
+  MAX_SAVES_PER_ACCOUNT,
+} from "./import-settings";
 
 export const IMPORT_UNCHANGED =
   "Nothing was imported, so your library is unchanged.";
@@ -18,6 +22,9 @@ export const UPLOAD_TOO_LARGE =
 export const IMPORT_ALREADY_RUNNING =
   "Another import is still running. Wait a moment, then try again.";
 export const IMPORT_FAILED = "Something went wrong on our side. Try again.";
+/** The route's message; the page adds the time the next import is allowed. */
+export const IMPORT_RATE_LIMITED = `You've imported ${MAX_IMPORTS_PER_HOUR} times in the last hour. Try again later.`;
+export const LIBRARY_FULL = `Your library can hold up to ${MAX_SAVES_PER_ACCOUNT.toLocaleString("en-US")} saves, and this import would take it over.`;
 export const UPLOAD_INTERRUPTED =
   "The connection was lost during the import. Check your connection, then import again. Saves that are already here are skipped.";
 
