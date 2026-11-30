@@ -101,6 +101,17 @@ model RateLimit {
   @@map("rate_limits")
 }
 
+// Sign-in code requests per email address in the current hour (#27). The key
+// is an HMAC of the email, so the address itself is never stored. Kept apart
+// from rate_limits, whose rows Better Auth deletes after its own short window.
+model EmailRateLimit {
+  key         String   @id
+  count       Int
+  windowStart DateTime @map("window_start") @db.Timestamptz(3)
+
+  @@map("email_rate_limits")
+}
+
 enum PostKind {
   REEL
   POST
