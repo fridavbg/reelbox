@@ -112,6 +112,16 @@ model EmailRateLimit {
   @@map("email_rate_limits")
 }
 
+// One row per sign-in email sent, for the daily cap across all addresses
+// (#72). Only the time is stored. Rows older than a day are deleted.
+model SignInEmail {
+  id     String   @id @default(uuid()) @db.Uuid
+  sentAt DateTime @map("sent_at") @db.Timestamptz(3)
+
+  @@index([sentAt])
+  @@map("sign_in_emails")
+}
+
 enum PostKind {
   REEL
   POST

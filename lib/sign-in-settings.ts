@@ -11,3 +11,9 @@ export const SESSION_DAYS = 7;
 
 /** Sign-in codes one email address can request per hour, on top of the per-IP limit. */
 export const CODES_PER_EMAIL_PER_HOUR = 5;
+
+/**
+ * Sign-in emails sent per rolling 24 hours across all addresses. Below the
+ * Gmail quota (about 500 a day), which other projects on the account share.
+ */
+export const SIGN_IN_EMAILS_PER_DAY = 300;
