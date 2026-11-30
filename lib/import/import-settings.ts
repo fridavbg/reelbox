@@ -43,3 +43,9 @@ export const MAX_INVALID_COUNT = 1_000_000;
  * pages can link straight to them: `/import#export-steps`.
  */
 export const EXPORT_STEPS_ID = "export-steps";
+
+/**
+ * Imports one user can run per hour. Imports are heavy database work, and
+ * real use is one import with an occasional re-import.
+ */
+export const MAX_IMPORTS_PER_HOUR = 5;
