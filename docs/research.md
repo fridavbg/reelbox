@@ -1,6 +1,6 @@
 # Reelbox – Research & Decisions
 
-_Last updated: 2026-11-03 (decisions from #4, #5, #7, #8, #10, #25, #31 and #34; risks from #7, #8, #10, #24, #31 and #34)_
+_Last updated: 2026-11-30 (decisions from #4, #5, #7, #8, #10, #25, #27, #31 and #34; risks from #7, #8, #10, #24, #27, #31 and #34)_
 
 Reelbox is a portfolio web app that helps people who save lots of Instagram reels for inspiration organize their saves, using the official Instagram data export.
 
@@ -72,6 +72,8 @@ Reelbox is a portfolio web app that helps people who save lots of Instagram reel
 | Tag keys | `nameKey` only trims and lowercases, so "my  tag" and "my tag", or "café" written in two Unicode forms, are still separate tags. Normalizing them needs a migration that merges tags, so it's #58 (#12) |
 | Google fonts in builds | Next 16.3 broke `next dev` and `next build` when Google Fonts answered with `/l/font?kit=…&skey=…` URLs, which happens on and off. Upgraded to 16.4.6 (fixed in 16.4.3). Builds still download the font from Google, so a Google outage can still fail one; hosting the font in the repo with `next/font/local` is the fallback (#41) |
 | Sessions | Stored without IP address or browser; expired sessions deleted on sign-in (#31) |
+| Sign-in codes per email | At most 5 code requests per address per hour, counted from the first, on top of Better Auth's per-IP limit (3 per 60 s). Better Auth can only key its limits by IP and path, so a `hooks.before` on the send-code route does the counting. The address is stored only as an HMAC-SHA256 with the auth secret: a plain hash could be matched against a list of known addresses. One `INSERT … ON CONFLICT` statement counts and resets the hour, so requests at the same moment can't all slip under the limit. The check runs before the user lookup and answers with the same 429 as the per-IP limit, so the refusal doesn't reveal whether the account exists. Counts live in their own table, `email_rate_limits`: Better Auth deletes `rate_limits` rows older than its longest known window (60 s), which would reset an hourly count. Expired codes are deleted whenever a new one is created, like sessions (#27) |
+| Database tests | SQL that the logic depends on, like the per-email limit, is tested against PGlite: real Postgres compiled to WebAssembly, run inside Vitest, with only the migrations a test needs. Chosen over a Postgres service in CI (Docker for every local run) and over the Neon database (production data, secrets in CI, compute hours, network); mocks would only test the wiring. It isn't Neon's exact version or pooler, which doesn't matter for single statements (#27) |
 | Privacy policy | Static pages; the durations they state come from the app's settings, checked by a test (#31) |
 | Stack | Next.js (one fullstack app) + TypeScript, Postgres on Neon, Zod, Vitest + Playwright, Vercel |
 | Styling | Sass (SCSS modules), mobile-first, shared variables + breakpoint mixin |
@@ -132,7 +134,7 @@ Versions follow semantic versioning: `MAJOR.MINOR.PATCH`. Each version = a GitHu
 - Imports are heavy database work: each one holds a connection for its whole transaction → fair-use limits per user are planned in #37 (#8)
 - Sign-in emails reach the Gmail inbox with SPF, DKIM and DMARC passing, but some security extensions (e.g. NordVPN Threat Protection) may still flag them → #24 found that Brevo adds an open-tracking image, a likely trigger (not confirmed). It can't be removed on the free plan, so tracking is set to anonymous and the privacy policy explains it (#31). Revisit with an email provider that allows turning tracking off → resolved by Gmail SMTP (#34), which adds no tracking
 - Shared sending domains carry other senders' reputation: on 2026-10-27 every sign-in email bounced with `550 12361222.brevosend.com listed in Spamhaus DBL`. Spamhaus had listed all of `brevosend.com` as a phishing domain (DBL code `127.0.1.4`), so every Brevo sender without their own domain was blocked. Brevo accepts the email before the bounce, so the app still showed "code sent" → switch to Gmail SMTP (#34); the demo login still works without email
-- Anyone can request sign-in codes for any address: the per-IP rate limit protects one inbox from one sender, but a coordinated attempt from many IPs could use up the Gmail quota (about 500 emails per day, shared by all projects on the account; going over blocks sending for up to a day) → per-email limit in #27
+- Anyone can request sign-in codes for any address: the per-IP rate limit protects one inbox from one sender, but a coordinated attempt from many IPs could use up the Gmail quota (about 500 emails per day, shared by all projects on the account; going over blocks sending for up to a day) → per-email limit of 5 codes an hour (#27). Requests for many different addresses can still use up the quota → daily cap across all addresses in #72
 - The Gmail app password can read and send all email in the projects account → dedicated account, one app password per project so each can be revoked alone; stored only in `.env` and Vercel
 
 ---
