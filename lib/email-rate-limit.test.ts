@@ -88,7 +88,11 @@ describe("consumeCodeRequest", () => {
     expect(await consumeCodeRequest(db.client, other, start)).toBe(true);
   });
 
-  it("allows exactly the limit when requests arrive at the same time", async () => {
+  // PGlite has one connection, so this runs the queries one after another. It
+  // still catches a read-then-write in TypeScript, whose awaits would
+  // interleave; the row lock that protects real parallel requests is
+  // Postgres's own `ON CONFLICT DO UPDATE`.
+  it("allows exactly the limit when requests are sent together", async () => {
     const results = await Promise.all(
       Array.from({ length: 10 }, () =>
         consumeCodeRequest(db.client, key, start),

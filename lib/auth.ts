@@ -93,9 +93,14 @@ export function sessionPrivacyHooks(
   };
 }
 
+// Expired codes are kept this long before they're deleted: Better Auth says a
+// code has expired only while its row still exists, and "wrong code" once it's
+// gone, which would also use up one of the user's attempts.
+const KEEP_EXPIRED_CODES_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Each new sign-in code deletes expired ones, which Better Auth would
- * otherwise keep in `verifications` forever, like expired sessions.
+ * Each new sign-in code deletes codes that expired over a day ago, which
+ * Better Auth would otherwise keep in `verifications` forever.
  */
 export function verificationCleanupHooks(
   schedule: (task: () => Promise<unknown>) => void,
@@ -110,7 +115,11 @@ export function verificationCleanupHooks(
             adapter.deleteMany({
               model: "verification",
               where: [
-                { field: "expiresAt", operator: "lt", value: new Date() },
+                {
+                  field: "expiresAt",
+                  operator: "lt",
+                  value: new Date(Date.now() - KEEP_EXPIRED_CODES_MS),
+                },
               ],
             }),
           );
@@ -121,9 +130,10 @@ export function verificationCleanupHooks(
 }
 
 // Only sign-in codes are sent by email (see signInCodePlugin), so only they
-// count. An invalid email doesn't match and is left to Better Auth to reject.
+// count. An email Better Auth would reject (it doesn't trim) doesn't match, so
+// it's rejected without counting. `emailKey` does the normalizing.
 const codeRequestSchema = z.object({
-  email: z.string().trim().toLowerCase().pipe(z.email()),
+  email: z.email(),
   type: z.literal("sign-in"),
 });
 
@@ -153,6 +163,12 @@ export function perEmailCodeLimit(
   };
 }
 
+// Runs `task` after the response is sent, so the request doesn't wait for it,
+// and logs a failure instead of losing it.
+function afterResponse(failure: string, task: () => Promise<unknown>) {
+  after(() => task().catch((error) => console.error(failure, error)));
+}
+
 function createAuth() {
   const env = serverEnv();
 
@@ -177,10 +193,8 @@ function createAuth() {
     hooks: perEmailCodeLimit(env.BETTER_AUTH_SECRET, async (key) => {
       const now = new Date();
       const allowed = await consumeCodeRequest(db(), key, now);
-      after(() =>
-        deleteOldCodeRequests(db(), now).catch((error) =>
-          console.error("Failed to delete old code request counts", error),
-        ),
+      afterResponse("Failed to delete old code request counts", () =>
+        deleteOldCodeRequests(db(), now),
       );
       return allowed;
     }),
@@ -188,36 +202,24 @@ function createAuth() {
       ...onDemoUserCreated(async (user) => {
         await seedDemoUser(user.id, demoAnchor(user.createdAt));
         // Old demo users are cleaned up whenever a new one starts.
-        after(() =>
-          deleteExpiredDemoUsers().catch((error) =>
-            console.error("Failed to delete expired demo users", error),
-          ),
+        afterResponse("Failed to delete expired demo users", () =>
+          deleteExpiredDemoUsers(),
         );
       }),
       // After the response, so signing in doesn't wait for the cleanup.
       ...sessionPrivacyHooks((task) =>
-        after(() =>
-          task().catch((error) =>
-            console.error("Failed to delete expired sessions", error),
-          ),
-        ),
+        afterResponse("Failed to delete expired sessions", task),
       ),
       ...verificationCleanupHooks((task) =>
-        after(() =>
-          task().catch((error) =>
-            console.error("Failed to delete expired sign-in codes", error),
-          ),
-        ),
+        afterResponse("Failed to delete expired sign-in codes", task),
       ),
     },
     plugins: [
       signInCodePlugin((email, code) =>
         // Send after the response, so the response time is the same whether
         // or not the email belongs to an existing account.
-        after(() =>
-          sendSignInCode(email, code).catch((error) =>
-            console.error("Failed to send sign-in code", error),
-          ),
+        afterResponse("Failed to send sign-in code", () =>
+          sendSignInCode(email, code),
         ),
       ),
       demoPlugin(),
