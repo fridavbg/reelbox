@@ -86,8 +86,11 @@ function importInTransaction(
         orderBy: { importedAt: "asc" },
       });
       if (recent.length >= MAX_IMPORTS_PER_HOUR) {
+        // The next import is allowed once enough of the oldest are an hour
+        // old to leave fewer than the limit; usually that's the oldest one.
+        const freesUp = recent[recent.length - MAX_IMPORTS_PER_HOUR];
         throw new ImportRateLimitError(
-          new Date(recent[0].importedAt.getTime() + HOUR_MS),
+          new Date(freesUp.importedAt.getTime() + HOUR_MS),
         );
       }
 
@@ -126,7 +129,12 @@ function importInTransaction(
       );
 
       // Checked before any write; duplicates of saves already there aren't new.
-      if (posts.length + rows.posts.length > limits.maxSaves) {
+      // An import that adds nothing always goes through, so a full library
+      // can still update which saves are no longer saved.
+      if (
+        rows.posts.length > 0 &&
+        posts.length + rows.posts.length > limits.maxSaves
+      ) {
         throw new LibraryFullError(limits.maxSaves);
       }
 

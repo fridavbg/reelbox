@@ -1,3 +1,4 @@
+import { parsedPost } from "@/test/parsed-post";
 import { describe, expect, it } from "vitest";
 import {
   NO_COLLECTION_ID,
@@ -5,11 +6,7 @@ import {
   UNREADABLE_ENTRY,
 } from "@/lib/export/export-messages";
 import { COLLECTIONS_FILE, POSTS_FILE } from "@/lib/export/export-settings";
-import type {
-  InvalidEntry,
-  ParsedCollection,
-  ParsedPost,
-} from "@/lib/export/parse-export";
+import type { InvalidEntry, ParsedCollection } from "@/lib/export/parse-export";
 import {
   buildImport,
   splitUnreadable,
@@ -21,18 +18,7 @@ const userId = "11111111-1111-4111-8111-111111111111";
 const now = new Date("2026-10-28T12:00:00Z");
 
 const post = (shortcode: string, savedAt = "2026-10-01T00:00:00Z") =>
-  ({
-    shortcode,
-    url: `https://www.instagram.com/reel/${shortcode}/`,
-    kind: "REEL",
-    caption: null,
-    creatorUsername: "creator",
-    creatorName: null,
-    creatorUrl: "https://www.instagram.com/creator",
-    hashtags: [],
-    fbid: null,
-    savedAt: new Date(savedAt),
-  }) satisfies ParsedPost;
+  parsedPost(shortcode, { savedAt: new Date(savedAt) });
 
 const collection = (
   externalId: string,
