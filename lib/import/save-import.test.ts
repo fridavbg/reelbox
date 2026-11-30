@@ -3,7 +3,11 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ParsedPost } from "@/lib/export/parse-export";
 import { allMigrations, pgliteClient } from "@/test/pglite";
 import type { ImportInput } from "./build-import";
-import { ImportConflictError, ImportRateLimitError } from "./import-errors";
+import {
+  ImportConflictError,
+  ImportRateLimitError,
+  LibraryFullError,
+} from "./import-errors";
 import { MAX_IMPORTS_PER_HOUR } from "./import-settings";
 import { saveImport, type SaveImportClient } from "./save-import";
 
@@ -104,6 +108,72 @@ describe("saveImport's hourly limit", () => {
     ).rejects.toBeInstanceOf(ImportRateLimitError);
     expect(await db.client.post.count()).toBe(postsBefore);
     expect(await db.client.import.count()).toBe(MAX_IMPORTS_PER_HOUR);
+  });
+});
+
+describe("saveImport's limit on saves per account", () => {
+  // A small limit, so the test doesn't write 30,000 saves.
+  const limits = { maxSaves: 3 };
+
+  it("allows a library of exactly the limit, counting only new saves", async () => {
+    await saveImport(
+      userId,
+      input(post("A"), post("B")),
+      start,
+      db.client,
+      limits,
+    );
+    // "A" is already there, so only "C" is new: 3 saves in all.
+    await expect(
+      saveImport(
+        userId,
+        input(post("A"), post("C")),
+        later(1),
+        db.client,
+        limits,
+      ),
+    ).resolves.toMatchObject({ newCount: 1 });
+    expect(await db.client.post.count({ where: { userId } })).toBe(3);
+  });
+
+  it("refuses an import that would go over the limit, and writes nothing", async () => {
+    await saveImport(
+      userId,
+      input(post("A"), post("B")),
+      start,
+      db.client,
+      limits,
+    );
+    const refused = saveImport(
+      userId,
+      input(post("C"), post("D")),
+      later(1),
+      db.client,
+      limits,
+    );
+    await expect(refused).rejects.toBeInstanceOf(LibraryFullError);
+    await expect(refused).rejects.toMatchObject({ max: 3 });
+    expect(await db.client.post.count({ where: { userId } })).toBe(2);
+    expect(await db.client.import.count({ where: { userId } })).toBe(1);
+  });
+
+  it("doesn't count another user's saves", async () => {
+    await saveImport(
+      otherUserId,
+      input(post("A"), post("B"), post("C")),
+      start,
+      db.client,
+      limits,
+    );
+    await expect(
+      saveImport(
+        userId,
+        input(post("A"), post("B"), post("C")),
+        start,
+        db.client,
+        limits,
+      ),
+    ).resolves.toMatchObject({ newCount: 3 });
   });
 });
 

@@ -49,3 +49,10 @@ export const EXPORT_STEPS_ID = "export-steps";
  * real use is one import with an occasional re-import.
  */
 export const MAX_IMPORTS_PER_HOUR = 5;
+
+/**
+ * Most saves one account can hold, so no single account can fill the free
+ * database. Above {@link MAX_IMPORT_POSTS}, so one full import always fits
+ * an empty library.
+ */
+export const MAX_SAVES_PER_ACCOUNT = 30_000;

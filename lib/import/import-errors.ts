@@ -17,3 +17,12 @@ export class ImportRateLimitError extends Error {
     this.name = "ImportRateLimitError";
   }
 }
+
+/** The import would take the user's library over the most saves allowed. */
+export class LibraryFullError extends Error {
+  /** @param max - The most saves one account can hold. */
+  constructor(readonly max: number) {
+    super("The import would take the library over its limit");
+    this.name = "LibraryFullError";
+  }
+}

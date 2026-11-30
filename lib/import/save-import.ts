@@ -1,8 +1,12 @@
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { db } from "@/lib/db";
 import { buildImport, type ImportInput } from "./build-import";
-import { ImportConflictError, ImportRateLimitError } from "./import-errors";
-import { MAX_IMPORTS_PER_HOUR } from "./import-settings";
+import {
+  ImportConflictError,
+  ImportRateLimitError,
+  LibraryFullError,
+} from "./import-errors";
+import { MAX_IMPORTS_PER_HOUR, MAX_SAVES_PER_ACCOUNT } from "./import-settings";
 import { insertInBatches } from "./insert-in-batches";
 
 /**
@@ -16,6 +20,9 @@ const HOUR_MS = 60 * 60 * 1000;
 /** The part of the Prisma client `saveImport` uses, so tests can pass their own. */
 export type SaveImportClient = Pick<PrismaClient, "$transaction">;
 
+/** Limits that tests can lower, so they don't have to write 30,000 saves. */
+type ImportLimits = { maxSaves: number };
+
 /**
  * Imports parsed saves for one user, all or nothing. One import per user runs
  * at a time, and only `MAX_IMPORTS_PER_HOUR` successful imports count per
@@ -25,9 +32,11 @@ export type SaveImportClient = Pick<PrismaClient, "$transaction">;
  * @param input - The cleaned export sent by the browser.
  * @param now - The import's time, also used for the hourly limit.
  * @param client - The database; tests pass their own.
+ * @param limits - Tests pass lower ones.
  * @returns The counts for the import summary.
  * @throws {ImportConflictError} If another import by the user is running.
  * @throws {ImportRateLimitError} If the user has imported too often.
+ * @throws {LibraryFullError} If the library would have too many saves.
  * @throws If any write fails; nothing is saved then.
  */
 export async function saveImport(
@@ -35,9 +44,10 @@ export async function saveImport(
   input: ImportInput,
   now = new Date(),
   client: SaveImportClient = db(),
+  limits: ImportLimits = { maxSaves: MAX_SAVES_PER_ACCOUNT },
 ) {
   try {
-    return await importInTransaction(client, userId, input, now);
+    return await importInTransaction(client, userId, input, now, limits);
   } catch (error) {
     // The lock should stop a second import first; the unique constraints on
     // posts and tags are the backup if it ever doesn't.
@@ -56,6 +66,7 @@ function importInTransaction(
   userId: string,
   input: ImportInput,
   now: Date,
+  limits: ImportLimits,
 ) {
   return client.$transaction(
     async (tx) => {
@@ -113,6 +124,11 @@ function importInTransaction(
         },
         now,
       );
+
+      // Checked before any write; duplicates of saves already there aren't new.
+      if (posts.length + rows.posts.length > limits.maxSaves) {
+        throw new LibraryFullError(limits.maxSaves);
+      }
 
       // Parents first, so every link points at a row that exists.
       await insertInBatches(rows.posts, (data) => tx.post.createMany({ data }));
