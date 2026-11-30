@@ -3,10 +3,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { offline } from "@/test/offline";
 import {
+  DAILY_CAP_MESSAGE,
+  EMAIL_RATE_LIMITED_MESSAGE,
   SEND_FAILED,
   SEND_UNEXPECTED,
   SIGN_IN_CONNECTION_FAILED,
 } from "@/lib/sign-in-messages";
+import { DAILY_EMAIL_CAP, EMAIL_RATE_LIMITED } from "@/lib/sign-in-settings";
 
 const sendVerificationOtp = vi.fn();
 const signInEmailOtp = vi.fn();
@@ -93,5 +96,31 @@ describe("SignInForm when something unexpected breaks", () => {
     render(<SignInForm />);
     await sendCode();
     expect(await screen.findByText(SEND_UNEXPECTED)).toBeTruthy();
+  });
+});
+
+describe("SignInForm when a limit refuses the code", () => {
+  it("says the daily cap isn't the user's fault and offers the demo", async () => {
+    sendVerificationOtp.mockResolvedValue({
+      data: null,
+      error: { code: DAILY_EMAIL_CAP, status: 503 },
+    });
+    render(<SignInForm />);
+    await sendCode();
+    expect(await screen.findByText(DAILY_CAP_MESSAGE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /demo/i })).toBeTruthy();
+  });
+
+  it("says how long the per-email limit lasts when a new code is refused", async () => {
+    render(<SignInForm />);
+    await sendCode();
+    await screen.findByLabelText("Sign-in code");
+
+    sendVerificationOtp.mockResolvedValue({
+      data: null,
+      error: { code: EMAIL_RATE_LIMITED, status: 429 },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
+    expect(await screen.findByText(EMAIL_RATE_LIMITED_MESSAGE)).toBeTruthy();
   });
 });
