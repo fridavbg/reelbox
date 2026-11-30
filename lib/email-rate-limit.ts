@@ -1,13 +1,21 @@
 import { createHmac } from "node:crypto";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { CODES_PER_EMAIL_PER_HOUR } from "./sign-in-settings";
+import {
+  CODES_PER_EMAIL_PER_HOUR,
+  SIGN_IN_EMAILS_PER_DAY,
+} from "./sign-in-settings";
 
 const WINDOW_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Any fixed number works, as long as no other code takes an advisory lock
+// with it. Only the daily cap does.
+const DAILY_CAP_LOCK = 72;
 
 /** The parts of the Prisma client the limiter uses, so tests can pass their own. */
 export type RateLimitClient = Pick<
   PrismaClient,
-  "$queryRaw" | "emailRateLimit"
+  "$queryRaw" | "$transaction" | "emailRateLimit" | "signInEmail"
 >;
 
 /**
@@ -56,5 +64,38 @@ export async function deleteOldCodeRequests(
 ): Promise<void> {
   await client.emailRateLimit.deleteMany({
     where: { windowStart: { lte: new Date(now.getTime() - WINDOW_MS) } },
+  });
+}
+
+/**
+ * Reserves one sign-in email under the daily cap and says whether it's
+ * allowed: at most `SIGN_IN_EMAILS_PER_DAY` in any 24 hours, across all
+ * addresses. A rolling window, because with a fixed one, emails sent at the
+ * end of one day and the start of the next could reach twice the cap.
+ */
+export async function reserveSignInEmail(
+  client: RateLimitClient,
+  now: Date,
+): Promise<boolean> {
+  return client.$transaction(async (tx) => {
+    // Requests wait here for each other until the transaction ends, so two of
+    // them can't both count 299 and both send.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${DAILY_CAP_LOCK})`;
+    const sent = await tx.signInEmail.count({
+      where: { sentAt: { gt: new Date(now.getTime() - DAY_MS) } },
+    });
+    if (sent >= SIGN_IN_EMAILS_PER_DAY) return false;
+    await tx.signInEmail.create({ data: { sentAt: now } });
+    return true;
+  });
+}
+
+/** Deletes emails sent over 24 hours ago; the cap no longer counts them. */
+export async function deleteOldSignInEmails(
+  client: RateLimitClient,
+  now: Date,
+): Promise<void> {
+  await client.signInEmail.deleteMany({
+    where: { sentAt: { lte: new Date(now.getTime() - DAY_MS) } },
   });
 }
