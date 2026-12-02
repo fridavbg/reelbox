@@ -10,6 +10,8 @@
   min-height: $touch-target;
   border-radius: $radius-md;
   font-family: inherit;
+  // A squeezed button keeps its label on one line instead of growing taller.
+  white-space: nowrap;
   cursor: pointer;
 
   // While loading the button stays enabled, so keyboard focus isn't lost;

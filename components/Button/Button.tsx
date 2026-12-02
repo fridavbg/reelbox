@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import styles from "./Button.module.scss";
 
 type Variant = "primary" | "secondary" | "text";
@@ -15,6 +15,8 @@ export function buttonClassName(variant: Variant, className?: string) {
 }
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
+  // React 19 passes `ref` as a plain prop; it reaches the <button> via `rest`.
+  ref?: Ref<HTMLButtonElement>;
   variant?: Variant;
   // Shows `loadingLabel` while a request runs.
   loading?: boolean;

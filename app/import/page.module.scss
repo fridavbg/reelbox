@@ -1,0 +1,8 @@
+@use "../../styles/variables" as *;
+
+// The way back to the saves, above the import.
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+}

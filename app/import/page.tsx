@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
+import { AccountActions } from "@/components/AccountActions/AccountActions";
+import { BackToSaves } from "@/components/BackToSaves/BackToSaves";
 import { DemoImport } from "@/components/DemoImport/DemoImport";
 import { ImportForm } from "@/components/ImportForm/ImportForm";
 import { Layout } from "@/components/Layout/Layout";
-import { SignOutButton } from "@/components/SignOutButton/SignOutButton";
 import { requireUser } from "@/lib/session";
+import styles from "./page.module.scss";
 
 export const metadata: Metadata = { title: "Import your saves · Reelbox" };
 
@@ -18,12 +20,15 @@ export default async function ImportPage() {
   const isDemo = Boolean(user.isAnonymous);
 
   return (
-    <Layout actions={<SignOutButton demo={isDemo} />}>
-      {isDemo ? (
-        <DemoImport createdAt={user.createdAt.toISOString()} />
-      ) : (
-        <ImportForm />
-      )}
+    <Layout actions={<AccountActions demo={isDemo} />}>
+      <div className={styles.page}>
+        <BackToSaves />
+        {isDemo ? (
+          <DemoImport createdAt={user.createdAt.toISOString()} />
+        ) : (
+          <ImportForm />
+        )}
+      </div>
     </Layout>
   );
 }

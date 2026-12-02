@@ -9,13 +9,20 @@
 
 .header {
   display: flex;
+  // On phones the actions take their own row under the logo: next to it,
+  // Import, Account and Sign out don't fit a 360px screen.
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: $space-2;
+  column-gap: $space-2;
   min-height: $header-height;
   padding: 0 $space-4;
   border-bottom: 1px solid $color-line;
   background: $color-surface-alt;
+
+  @include respond-to(tablet) {
+    flex-wrap: nowrap;
+  }
 
   @include respond-to(desktop) {
     min-height: $header-height-desktop;
@@ -23,17 +30,32 @@
   }
 }
 
+// As tall as the header, so the logo row looks the same with or without
+// the actions row under it.
 .brand {
   display: flex;
   align-items: center;
-  min-height: $touch-target;
+  min-height: $header-height;
   flex-shrink: 0;
+
+  @include respond-to(desktop) {
+    min-height: $header-height-desktop;
+  }
 }
 
 .nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: $space-2;
+  width: 100%;
+  padding-bottom: $space-2;
+
+  @include respond-to(tablet) {
+    width: auto;
+    padding-bottom: 0;
+  }
 }
 
 // Fills the space between header and footer, so the footer always sits at

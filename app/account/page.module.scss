@@ -1,0 +1,31 @@
+@use "../../styles/variables" as *;
+@use "../../styles/typography" as *;
+@use "../../styles/breakpoints" as *;
+
+// Shared by the account page and its loading and error views.
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: $space-8;
+  align-items: flex-start;
+  max-width: 36rem;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  gap: $space-2;
+  align-items: flex-start;
+}
+
+.title {
+  @include text-style(title);
+
+  @include respond-to(desktop) {
+    @include text-style(display);
+  }
+}
+
+.email {
+  overflow-wrap: anywhere;
+}

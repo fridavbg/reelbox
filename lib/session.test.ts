@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { RECENT_SIGN_IN_HOURS } from "./sign-in-settings";
 
 const getSessionMock = vi.fn();
 
@@ -7,7 +8,7 @@ vi.mock("./auth", () => ({
   auth: () => ({ api: { getSession: getSessionMock } }),
 }));
 
-const { requireApiUser } = await import("./session");
+const { isRecentSignIn, requireApiUser } = await import("./session");
 
 describe("requireApiUser", () => {
   beforeEach(() => getSessionMock.mockReset());
@@ -26,5 +27,26 @@ describe("requireApiUser", () => {
     const { user, response } = await requireApiUser();
     expect(response).toBeUndefined();
     expect(user).toEqual(signedIn);
+  });
+});
+
+describe("isRecentSignIn", () => {
+  const signedIn = new Date("2026-12-01T12:00:00Z");
+  const hoursLater = (hours: number) =>
+    new Date(signedIn.getTime() + hours * 60 * 60 * 1000);
+
+  it(`is recent until ${RECENT_SIGN_IN_HOURS} hours have passed`, () => {
+    expect(isRecentSignIn(signedIn, signedIn)).toBe(true);
+    expect(
+      isRecentSignIn(signedIn, hoursLater(RECENT_SIGN_IN_HOURS - 0.01)),
+    ).toBe(true);
+  });
+
+  // The same rule Better Auth checks on deletion, so the page never offers
+  // a delete the server would refuse.
+  it(`isn't recent from ${RECENT_SIGN_IN_HOURS} hours on`, () => {
+    expect(isRecentSignIn(signedIn, hoursLater(RECENT_SIGN_IN_HOURS))).toBe(
+      false,
+    );
   });
 });

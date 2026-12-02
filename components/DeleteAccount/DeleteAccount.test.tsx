@@ -1,0 +1,129 @@
+// @vitest-environment jsdom
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  DELETE_ACCOUNT_FAILED,
+  DELETE_ACCOUNT_UNEXPECTED,
+  SIGN_IN_AGAIN_TO_DELETE,
+} from "@/lib/account-messages";
+import { offline } from "@/test/offline";
+
+const deleteUser = vi.fn();
+const signOut = vi.fn();
+const push = vi.fn();
+const replace = vi.fn();
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+vi.mock("@/lib/auth-client", () => ({ authClient: { deleteUser, signOut } }));
+
+const { DeleteAccount } = await import("./DeleteAccount");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+const openConfirm = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Delete account" }));
+const confirm = () =>
+  fireEvent.click(
+    screen.getByRole("button", { name: "Yes, delete everything" }),
+  );
+
+describe("DeleteAccount", () => {
+  it("asks for confirmation in the page before deleting", () => {
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    expect(document.activeElement).toBe(
+      screen.getByText("Delete your account and all its data?"),
+    );
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("goes back without deleting on Cancel", () => {
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Delete account" }),
+    );
+    expect(deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("deletes, then goes to the start page with the deleted message", async () => {
+    deleteUser.mockResolvedValue({ data: { success: true }, error: null });
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    expect(deleteUser).toHaveBeenCalledOnce();
+    await vi.waitFor(() =>
+      expect(replace).toHaveBeenCalledWith("/?account=deleted"),
+    );
+  });
+
+  it("shows that it's deleting while the request runs", () => {
+    deleteUser.mockReturnValue(new Promise(() => {}));
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    expect(
+      screen
+        .getByRole("button", { name: "Deleting…" })
+        .getAttribute("aria-busy"),
+    ).toBe("true");
+    // Cancel can't interrupt a deletion that has started.
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("button", { name: "Deleting…" })).toBeTruthy();
+  });
+
+  it("explains a failed connection and lets the user try again", async () => {
+    deleteUser.mockImplementation(offline);
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      DELETE_ACCOUNT_FAILED,
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Yes, delete everything" })
+        .getAttribute("aria-busy"),
+    ).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("says something went wrong when the call breaks unexpectedly", async () => {
+    deleteUser.mockRejectedValue(new Error("A bug"));
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      DELETE_ACCOUNT_UNEXPECTED,
+    );
+  });
+
+  it("asks to sign in again when the sign-in is too old", () => {
+    render(<DeleteAccount recentSignIn={false} />);
+    expect(screen.getByText(SIGN_IN_AGAIN_TO_DELETE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull();
+  });
+
+  it("asks to sign in again when the server finds the sign-in too old", async () => {
+    deleteUser.mockResolvedValue({
+      data: null,
+      error: { code: "SESSION_EXPIRED", status: 400 },
+    });
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    expect(await screen.findByText(SIGN_IN_AGAIN_TO_DELETE)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+  });
+
+  it("signs out to sign in again", async () => {
+    signOut.mockResolvedValue({ data: {}, error: null });
+    render(<DeleteAccount recentSignIn={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+});

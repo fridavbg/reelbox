@@ -32,6 +32,13 @@ describe("SignOutButton", () => {
     await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
   });
 
+  it("can say what signing out is for", async () => {
+    signOut.mockResolvedValue({ data: {}, error: null });
+    render(<SignOutButton label="Sign in again" />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
+    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+  });
+
   it("stops loading, stays and says so when signing out fails", async () => {
     signOut.mockImplementation(offline);
     render(<SignOutButton />);
