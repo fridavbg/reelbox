@@ -44,6 +44,34 @@ export const deleteAccountSettings = {
   deleteUser: { enabled: true },
 } satisfies BetterAuthOptions["user"];
 
+/**
+ * When a user is deleted, also deletes their sign-in codes. Better Auth stores
+ * a code under `<type>-otp-<email>`, not linked to the user, so the cascade
+ * doesn't reach an unused one, and the email would stay in the database.
+ */
+export function deletedUserCodeHooks(): BetterAuthOptions["databaseHooks"] {
+  return {
+    user: {
+      delete: {
+        async after(user, context) {
+          const adapter = context?.context.adapter;
+          if (!adapter) return;
+          await adapter.deleteMany({
+            model: "verification",
+            where: [
+              {
+                field: "identifier",
+                operator: "ends_with",
+                value: `-otp-${user.email.toLowerCase()}`,
+              },
+            ],
+          });
+        },
+      },
+    },
+  };
+}
+
 // Sign-in with a 6-digit email code. Shared by the app and the tests, so the
 // tests exercise the real settings.
 export function signInCodePlugin(send: (email: string, code: string) => void) {
@@ -251,13 +279,17 @@ function createAuth() {
       },
     }),
     databaseHooks: {
-      ...onDemoUserCreated(async (user) => {
-        await seedDemoUser(user.id, demoAnchor(user.createdAt));
-        // Old demo users are cleaned up whenever a new one starts.
-        afterResponse("Failed to delete expired demo users", () =>
-          deleteExpiredDemoUsers(),
-        );
-      }),
+      // Both hook into users, so they're merged rather than spread.
+      user: {
+        ...onDemoUserCreated(async (user) => {
+          await seedDemoUser(user.id, demoAnchor(user.createdAt));
+          // Old demo users are cleaned up whenever a new one starts.
+          afterResponse("Failed to delete expired demo users", () =>
+            deleteExpiredDemoUsers(),
+          );
+        })?.user,
+        ...deletedUserCodeHooks()?.user,
+      },
       // After the response, so signing in doesn't wait for the cleanup.
       ...sessionPrivacyHooks((task) =>
         afterResponse("Failed to delete expired sessions", task),

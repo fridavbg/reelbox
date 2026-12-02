@@ -17,6 +17,8 @@ import styles from "./DeleteAccount.module.scss";
 
 // Better Auth's answer when the sign-in is too old to delete the account.
 const SESSION_EXPIRED = "SESSION_EXPIRED";
+// Its status when there's no session, e.g. after signing out in another tab.
+const NO_SESSION = 401;
 
 type Step = "idle" | "confirm" | "stale";
 
@@ -39,6 +41,7 @@ export function DeleteAccount({ recentSignIn }: Props) {
   const [error, setError] = useState<string>();
   const question = useRef<HTMLParagraphElement>(null);
   const start = useRef<HTMLButtonElement>(null);
+  const signInAgain = useRef<HTMLParagraphElement>(null);
   // Focus follows the step the user moved to, not the first render.
   const moved = useRef(false);
 
@@ -46,6 +49,7 @@ export function DeleteAccount({ recentSignIn }: Props) {
     if (!moved.current) return;
     if (step === "confirm") question.current?.focus();
     if (step === "idle") start.current?.focus();
+    if (step === "stale") signInAgain.current?.focus();
   }, [step]);
 
   function goTo(next: Step) {
@@ -65,7 +69,8 @@ export function DeleteAccount({ recentSignIn }: Props) {
       return;
     }
     setLoading(false);
-    if (failed.code === SESSION_EXPIRED) {
+    // Trying again can't work: only a new sign-in helps.
+    if (failed.code === SESSION_EXPIRED || failed.status === NO_SESSION) {
       goTo("stale");
       return;
     }
@@ -84,7 +89,9 @@ export function DeleteAccount({ recentSignIn }: Props) {
       </h2>
       {step === "stale" ? (
         <>
-          <p>{SIGN_IN_AGAIN_TO_DELETE}</p>
+          <p ref={signInAgain} tabIndex={-1}>
+            {SIGN_IN_AGAIN_TO_DELETE}
+          </p>
           <SignOutButton label="Sign in again" />
         </>
       ) : (
