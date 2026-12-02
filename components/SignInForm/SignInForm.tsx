@@ -1,7 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
 import { Alert } from "@/components/Alert/Alert";
 import { Button } from "@/components/Button/Button";
 import { DemoButton } from "@/components/DemoButton/DemoButton";
@@ -17,13 +22,46 @@ import {
   signInErrorMessage,
 } from "@/lib/sign-in-messages";
 import { ALLOWED_ATTEMPTS, CODE_VALID_MINUTES } from "@/lib/sign-in-settings";
+import { ACCOUNT_DELETED } from "@/lib/account-messages";
 import styles from "./SignInForm.module.scss";
 
 type Step = "email" | "code";
 
-export function SignInForm() {
+// Nothing to subscribe to: `useSyncExternalStore` is only used to tell the
+// server render and hydration apart from the hydrated page.
+const noSubscription = () => () => {};
+
+type Props = {
+  /** The user just deleted their account (`/?account=deleted`). */
+  accountDeleted?: boolean;
+};
+
+/**
+ * Sign-in with an email code, in two steps: the email, then the code. After
+ * deleting an account, the email step confirms it until the code is sent.
+ *
+ * @param props - Whether the user just deleted their account.
+ * @returns The form.
+ */
+export function SignInForm({ accountDeleted = false }: Props) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("email");
+  // False in the server's HTML, true once hydrated: the message is filled
+  // into a live region that is already on the page, so screen readers
+  // announce it. Deleting ends with a full page load, so this page hydrates.
+  const hydrated = useSyncExternalStore(
+    noSubscription,
+    () => true,
+    () => false,
+  );
+  // Once the code is sent, it's about the new sign-in, not the old account.
+  const [deletedDone, setDeletedDone] = useState(false);
+
+  useEffect(() => {
+    if (!accountDeleted) return;
+    // So a reload or bookmark doesn't say "deleted" again.
+    window.history.replaceState(window.history.state, "", "/");
+  }, [accountDeleted]);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
@@ -62,6 +100,7 @@ export function SignInForm() {
     setLoading(true);
     if (await sendCode()) {
       setNotice(undefined);
+      setDeletedDone(true);
       setStep("code");
     }
     setLoading(false);
@@ -117,6 +156,15 @@ export function SignInForm() {
             Upload your Instagram export, tag your saves, and find them again.
           </p>
         </div>
+        {accountDeleted && !deletedDone && (
+          <div aria-live="polite">
+            {hydrated && (
+              <Alert variant="success">
+                <p>{ACCOUNT_DELETED}</p>
+              </Alert>
+            )}
+          </div>
+        )}
         <form className={styles.form} onSubmit={handleEmailSubmit} noValidate>
           <TextInput
             label="Email"
