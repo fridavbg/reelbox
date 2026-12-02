@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
+import { renderToString } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCOUNT_DELETED } from "@/lib/account-messages";
 import { offline } from "@/test/offline";
@@ -130,10 +131,11 @@ describe("SignInForm when a limit refuses the code", () => {
 });
 
 describe("SignInForm after deleting an account", () => {
-  it("confirms the deletion in a live region, so screen readers announce it", async () => {
-    render(<SignInForm accountDeleted />);
-    const message = await screen.findByText(ACCOUNT_DELETED);
-    expect(message.closest('[aria-live="polite"]')).toBeTruthy();
+  // In the server's HTML, so it's there as soon as the page loads, as a
+  // status message a screen reader reads with the page.
+  it("confirms the deletion in the page as it loads", () => {
+    const html = renderToString(<SignInForm accountDeleted />);
+    expect(html).toMatch(new RegExp(`role="status"[^]*${ACCOUNT_DELETED}`));
   });
 
   it("takes ?account=deleted out of the address bar, so a reload doesn't repeat it", async () => {

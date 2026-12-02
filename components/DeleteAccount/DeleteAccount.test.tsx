@@ -118,14 +118,28 @@ describe("DeleteAccount", () => {
     render(<DeleteAccount recentSignIn />);
     openConfirm();
     confirm();
-    expect(await screen.findByText(SIGN_IN_AGAIN_TO_DELETE)).toBeTruthy();
+    const message = await screen.findByText(SIGN_IN_AGAIN_TO_DELETE);
     expect(screen.getByRole("button", { name: "Sign in again" })).toBeTruthy();
+    // The focused button is gone, so focus moves to what replaced it.
+    expect(document.activeElement).toBe(message);
   });
 
-  it("signs out to sign in again", async () => {
-    signOut.mockResolvedValue({ data: {}, error: null });
+  // E.g. after signing out in another tab: trying again can't work.
+  it("asks to sign in again when the server finds no session", async () => {
+    deleteUser.mockResolvedValue({
+      data: null,
+      error: { code: "UNAUTHORIZED", status: 401 },
+    });
+    render(<DeleteAccount recentSignIn />);
+    openConfirm();
+    confirm();
+    const message = await screen.findByText(SIGN_IN_AGAIN_TO_DELETE);
+    expect(document.activeElement).toBe(message);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("doesn't move focus when the page opens on signing in again", () => {
     render(<DeleteAccount recentSignIn={false} />);
-    fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
-    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith("/"));
+    expect(document.activeElement).toBe(document.body);
   });
 });

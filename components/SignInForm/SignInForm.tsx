@@ -1,16 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import {
-  useEffect,
-  useState,
-  useSyncExternalStore,
-  type FormEvent,
-} from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Alert } from "@/components/Alert/Alert";
 import { Button } from "@/components/Button/Button";
 import { DemoButton } from "@/components/DemoButton/DemoButton";
 import { TextInput } from "@/components/TextInput/TextInput";
+import { ACCOUNT_DELETED } from "@/lib/account-messages";
 import { authCall } from "@/lib/auth-call";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -22,14 +18,9 @@ import {
   signInErrorMessage,
 } from "@/lib/sign-in-messages";
 import { ALLOWED_ATTEMPTS, CODE_VALID_MINUTES } from "@/lib/sign-in-settings";
-import { ACCOUNT_DELETED } from "@/lib/account-messages";
 import styles from "./SignInForm.module.scss";
 
 type Step = "email" | "code";
-
-// Nothing to subscribe to: `useSyncExternalStore` is only used to tell the
-// server render and hydration apart from the hydrated page.
-const noSubscription = () => () => {};
 
 type Props = {
   /** The user just deleted their account (`/?account=deleted`). */
@@ -46,22 +37,8 @@ type Props = {
 export function SignInForm({ accountDeleted = false }: Props) {
   const router = useRouter();
   const [step, setStep] = useState<Step>("email");
-  // False in the server's HTML, true once hydrated: the message is filled
-  // into a live region that is already on the page, so screen readers
-  // announce it. Deleting ends with a full page load, so this page hydrates.
-  const hydrated = useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
   // Once the code is sent, it's about the new sign-in, not the old account.
   const [deletedDone, setDeletedDone] = useState(false);
-
-  useEffect(() => {
-    if (!accountDeleted) return;
-    // So a reload or bookmark doesn't say "deleted" again.
-    window.history.replaceState(window.history.state, "", "/");
-  }, [accountDeleted]);
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string>();
@@ -69,6 +46,12 @@ export function SignInForm({ accountDeleted = false }: Props) {
   const [loading, setLoading] = useState(false);
   // Shown to the user; the server enforces the real limit.
   const [attemptsLeft, setAttemptsLeft] = useState(ALLOWED_ATTEMPTS);
+
+  useEffect(() => {
+    if (!accountDeleted) return;
+    // So a reload or bookmark doesn't say "deleted" again.
+    window.history.replaceState(window.history.state, "", "/");
+  }, [accountDeleted]);
 
   async function sendCode(): Promise<boolean> {
     const { error: sendError } = await authCall(() =>
@@ -156,14 +139,11 @@ export function SignInForm({ accountDeleted = false }: Props) {
             Upload your Instagram export, tag your saves, and find them again.
           </p>
         </div>
+        {/* Rendered with the page, so screen readers read it with it. */}
         {accountDeleted && !deletedDone && (
-          <div aria-live="polite">
-            {hydrated && (
-              <Alert variant="success">
-                <p>{ACCOUNT_DELETED}</p>
-              </Alert>
-            )}
-          </div>
+          <Alert variant="success">
+            <p>{ACCOUNT_DELETED}</p>
+          </Alert>
         )}
         <form className={styles.form} onSubmit={handleEmailSubmit} noValidate>
           <TextInput

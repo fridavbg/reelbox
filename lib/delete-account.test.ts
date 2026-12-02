@@ -13,6 +13,7 @@ import {
 import { allMigrations, pgliteClient } from "@/test/pglite";
 import {
   deleteAccountSettings,
+  deletedUserCodeHooks,
   sessionSettings,
   signInCodePlugin,
 } from "./auth";
@@ -34,8 +35,9 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-// The app's real session and account settings, on a real Postgres schema, so
-// the database's cascades are part of what's tested.
+// The app's real session and account settings and deletion hooks, on a real
+// Postgres schema, so the database's cascades are part of what's tested. Not
+// the whole app config, which also needs the environment and sends email.
 function setup() {
   const codes = new Map<string, string>();
   const auth = betterAuth({
@@ -45,6 +47,7 @@ function setup() {
     advanced: { database: { generateId: "uuid" } },
     session: sessionSettings,
     user: deleteAccountSettings,
+    databaseHooks: deletedUserCodeHooks(),
     plugins: [signInCodePlugin((email, code) => codes.set(email, code))],
   });
 
@@ -71,16 +74,18 @@ function setup() {
     await db.client.account.create({
       data: { userId, accountId: userId, providerId: "credential" },
     });
+    // A code requested again, e.g. on another device, and never used.
+    await auth.api.sendVerificationOTP({ body: { email, type: "sign-in" } });
     // The session cookie, as the browser would send it back.
     const cookie = headers.get("set-cookie")!.split(";")[0];
-    return { userId, headers: new Headers({ cookie }) };
+    return { userId, email, headers: new Headers({ cookie }) };
   }
 
   return { auth, signUp };
 }
 
 // Every row in the database that belongs to the user.
-async function rowsOf(userId: string) {
+async function rowsOf({ userId, email }: { userId: string; email: string }) {
   const { client } = db;
   const byUser = { where: { userId } };
   return {
@@ -96,6 +101,10 @@ async function rowsOf(userId: string) {
     }),
     ignoredSuggestions: await client.ignoredSuggestion.count(byUser),
     imports: await client.import.count(byUser),
+    // Not linked to the user: Better Auth stores codes by email.
+    signInCodes: await client.verification.count({
+      where: { identifier: { endsWith: `-otp-${email}` } },
+    }),
   };
 }
 
@@ -104,7 +113,7 @@ describe("deleting an account", () => {
     const { auth, signUp } = setup();
     const user = await signUp("user@example.com");
     const other = await signUp("other@example.com");
-    const otherBefore = await rowsOf(other.userId);
+    const otherBefore = await rowsOf(other);
 
     const result = await auth.api.deleteUser({
       body: {},
@@ -112,11 +121,16 @@ describe("deleting an account", () => {
     });
 
     expect(result).toEqual({ success: true, message: "User deleted" });
-    const left = await rowsOf(user.userId);
-    expect(Object.values(left).every((count) => count === 0)).toBe(true);
-    expect(await rowsOf(other.userId)).toEqual(otherBefore);
+    // Compared as objects, so a failure names the table.
+    const left = await rowsOf(user);
+    expect(left).toEqual(
+      Object.fromEntries(Object.keys(left).map((table) => [table, 0])),
+    );
+    expect(await rowsOf(other)).toEqual(otherBefore);
     // Guards the check above: the other user really has rows of each kind.
-    expect(Object.values(otherBefore).every((count) => count > 0)).toBe(true);
+    expect(
+      Object.entries(otherBefore).filter(([, count]) => count === 0),
+    ).toEqual([]);
   });
 
   it("ends the session: the cookie no longer signs anyone in", async () => {
@@ -129,13 +143,13 @@ describe("deleting an account", () => {
   it(`refuses when the sign-in is ${RECENT_SIGN_IN_HOURS} hours old, and keeps everything`, async () => {
     const { auth, signUp } = setup();
     const user = await signUp("user@example.com");
-    const before = await rowsOf(user.userId);
+    const before = await rowsOf(user);
     vi.setSystemTime(Date.now() + RECENT_SIGN_IN_HOURS * HOUR_MS);
 
     await expect(
       auth.api.deleteUser({ body: {}, headers: user.headers }),
     ).rejects.toMatchObject({ body: { code: "SESSION_EXPIRED" } });
-    expect(await rowsOf(user.userId)).toEqual(before);
+    expect(await rowsOf(user)).toEqual(before);
   });
 
   it("allows it just before the sign-in gets too old", async () => {
