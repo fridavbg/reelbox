@@ -19,7 +19,7 @@ export default function SaveNotFound() {
       <div className={styles.page}>
         <h1 className={styles.title}>{SAVE_NOT_FOUND_TITLE}</h1>
         <p>{SAVE_NOT_FOUND_TEXT}</p>
-        <BackToSaves className={styles.back} />
+        <BackToSaves />
       </div>
     </Layout>
   );

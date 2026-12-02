@@ -44,7 +44,7 @@ export default async function SavePage({ params }: PageProps<"/saves/[id]">) {
   return (
     <Layout actions={<AccountActions demo={isDemo} />}>
       <div className={styles.page}>
-        <BackToSaves className={styles.back} />
+        <BackToSaves />
 
         <article className={styles.save}>
           <p className={styles.kind}>

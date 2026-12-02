@@ -10,14 +10,6 @@
   max-width: 640px;
 }
 
-.back {
-  display: flex;
-  align-items: center;
-  align-self: flex-start;
-  min-height: $touch-target;
-  @include text-style(small);
-}
-
 .save {
   display: flex;
   flex-direction: column;

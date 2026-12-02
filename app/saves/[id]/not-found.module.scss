@@ -12,10 +12,3 @@
 .title {
   @include text-style(title);
 }
-
-.back {
-  display: flex;
-  align-items: center;
-  min-height: $touch-target;
-  @include text-style(small);
-}

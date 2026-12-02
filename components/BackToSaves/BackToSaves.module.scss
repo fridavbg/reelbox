@@ -1,0 +1,10 @@
+@use "../../styles/variables" as *;
+@use "../../styles/typography" as *;
+
+.back {
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  min-height: $touch-target;
+  @include text-style(small);
+}

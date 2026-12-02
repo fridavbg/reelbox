@@ -1,0 +1,35 @@
+@use "../../styles/variables" as *;
+@use "../../styles/typography" as *;
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  align-items: flex-start;
+}
+
+.heading {
+  @include text-style(heading);
+}
+
+// The second step, set apart so it reads as a question to answer.
+.confirm {
+  display: flex;
+  flex-direction: column;
+  gap: $space-4;
+  align-self: stretch;
+  padding: $space-4;
+  border: 1px solid $color-line;
+  border-radius: $radius-lg;
+  background: $color-surface-alt;
+}
+
+.question {
+  @include text-style(label);
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: $space-2;
+}

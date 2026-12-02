@@ -29,9 +29,11 @@ const leaveDemoMessages = {
 type Props = {
   // Leaving the demo deletes the demo user and its data right away.
   demo?: boolean;
+  // Replaces "Sign out", e.g. "Sign in again" where that's the point.
+  label?: string;
 };
 
-export function SignOutButton({ demo = false }: Props) {
+export function SignOutButton({ demo = false, label }: Props) {
   const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -66,7 +68,7 @@ export function SignOutButton({ demo = false }: Props) {
         loading={loading}
         loadingLabel={demo ? "Leaving the demo…" : "Signing out…"}
       >
-        {demo ? "Leave demo" : "Sign out"}
+        {demo ? "Leave demo" : (label ?? "Sign out")}
       </Button>
       {/* A toast, not an alert: the button sits in the header row. */}
       <Toast message={error} onDismiss={() => setError(undefined)} />
