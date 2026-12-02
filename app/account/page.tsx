@@ -10,15 +10,15 @@ import styles from "./page.module.scss";
 export const metadata: Metadata = { title: "Account · Reelbox" };
 
 /**
- * The account page: who is signed in, and deleting the account. Demo
- * visitors have no account to manage; they leave the demo instead.
+ * The account page: who is signed in, and deleting the account. The
+ * layout has already sent demo and signed-out visitors elsewhere.
  *
  * @returns The page.
  */
 export default async function AccountPage() {
   const session = await getSession();
+  // Checked by the layout; this tells TypeScript there is a session.
   if (!session) redirect("/");
-  if (session.user.isAnonymous) redirect("/saves");
 
   return (
     <Layout actions={<AccountActions demo={false} />}>
