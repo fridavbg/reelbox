@@ -1,15 +1,18 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { DEMO_LIFETIME_HOURS } from "@/lib/demo/demo-settings";
-import { CODE_VALID_MINUTES, SESSION_DAYS } from "@/lib/sign-in-settings";
+import {
+  CODE_VALID_MINUTES,
+  RECENT_SIGN_IN_HOURS,
+  SESSION_DAYS,
+} from "@/lib/sign-in-settings";
 import { CONTACT_EMAIL } from "@/lib/site";
 import { PrivacyPolicy } from "./privacy-policy";
 
 // The policy must state what the app actually does, so its numbers come
 // from the same settings the app runs on.
-const text = renderToStaticMarkup(<PrivacyPolicy />)
-  .replace(/<[^>]+>/g, "")
-  .replace(/\s+/g, " ");
+const html = renderToStaticMarkup(<PrivacyPolicy />);
+const text = html.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
 
 describe("privacy policy", () => {
   it("states the sign-in code lifetime from the settings", () => {
@@ -26,6 +29,13 @@ describe("privacy policy", () => {
 
   it("says sessions are stored without IP address or browser", () => {
     expect(text).toContain("stored without your IP address or browser");
+  });
+
+  it("says where users delete their account, and the sign-in it needs", () => {
+    expect(html).toMatch(/<a[^>]*href="\/account"[^>]*>Account<\/a>/);
+    expect(text).toContain(
+      `a sign-in from the last ${RECENT_SIGN_IN_HOURS} hours`,
+    );
   });
 
   it("gives a way to contact the owner", () => {

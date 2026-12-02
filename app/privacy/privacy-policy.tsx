@@ -1,6 +1,11 @@
+import Link from "next/link";
 import { Prose } from "@/components/Prose/Prose";
 import { DEMO_LIFETIME_HOURS } from "@/lib/demo/demo-settings";
-import { CODE_VALID_MINUTES, SESSION_DAYS } from "@/lib/sign-in-settings";
+import {
+  CODE_VALID_MINUTES,
+  RECENT_SIGN_IN_HOURS,
+  SESSION_DAYS,
+} from "@/lib/sign-in-settings";
 import { CONTACT_EMAIL, OWNER_NAME } from "@/lib/site";
 
 /**
@@ -11,7 +16,7 @@ export function PrivacyPolicy() {
   const contact = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
   return (
-    <Prose title="Privacy policy" updated="2026-10-28">
+    <Prose title="Privacy policy" updated="2026-12-02">
       <h2>Who runs Reelbox</h2>
       <p>
         Reelbox is a personal portfolio project by {OWNER_NAME}, not a company.
@@ -100,8 +105,14 @@ export function PrivacyPolicy() {
 
       <h2>Your rights</h2>
       <p>
-        You can ask to see, correct, export or delete your data, and you can
-        object to how it&apos;s used. Email {contact} and I&apos;ll answer
+        You can delete your account yourself on the{" "}
+        <Link href="/account">Account</Link> page, once signed in. That deletes
+        your email address, saves, tags and collections right away. For
+        security, it needs a sign-in from the last {RECENT_SIGN_IN_HOURS} hours.
+      </p>
+      <p>
+        You can also ask to see, correct, export or delete your data, and you
+        can object to how it&apos;s used. Email {contact} and I&apos;ll answer
         within a month. You can also complain to the data protection authority
         in your country.
       </p>
