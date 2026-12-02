@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ACCOUNT_DELETED } from "@/lib/account-messages";
 import { offline } from "@/test/offline";
 import {
   DAILY_CAP_MESSAGE,
@@ -125,5 +126,39 @@ describe("SignInForm when a limit refuses the code", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
     expect(await screen.findByText(EMAIL_RATE_LIMITED_MESSAGE)).toBeTruthy();
+  });
+});
+
+describe("SignInForm after deleting an account", () => {
+  it("confirms the deletion in a live region, so screen readers announce it", async () => {
+    render(<SignInForm accountDeleted />);
+    const message = await screen.findByText(ACCOUNT_DELETED);
+    expect(message.closest('[aria-live="polite"]')).toBeTruthy();
+  });
+
+  it("takes ?account=deleted out of the address bar, so a reload doesn't repeat it", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState");
+    render(<SignInForm accountDeleted />);
+    await screen.findByText(ACCOUNT_DELETED);
+    expect(replaceState).toHaveBeenCalledWith(window.history.state, "", "/");
+    replaceState.mockRestore();
+  });
+
+  it("drops the message once the code is sent, also after changing the email", async () => {
+    render(<SignInForm accountDeleted />);
+    await screen.findByText(ACCOUNT_DELETED);
+    await sendCode();
+    await screen.findByLabelText("Sign-in code");
+    expect(screen.queryByText(ACCOUNT_DELETED)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /use a different email/i }),
+    );
+    await screen.findByLabelText("Email");
+    expect(screen.queryByText(ACCOUNT_DELETED)).toBeNull();
+  });
+
+  it("says nothing about deletion otherwise", () => {
+    render(<SignInForm />);
+    expect(screen.queryByText(ACCOUNT_DELETED)).toBeNull();
   });
 });
