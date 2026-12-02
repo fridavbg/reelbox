@@ -22,8 +22,27 @@ import {
   CODE_VALID_MINUTES,
   DAILY_EMAIL_CAP,
   EMAIL_RATE_LIMITED,
+  RECENT_SIGN_IN_HOURS,
   SESSION_DAYS,
 } from "./sign-in-settings";
+
+/**
+ * How long a session lasts, and how recent its sign-in must be for the
+ * account to be deleted (Better Auth's `freshAge`, checked on deletion).
+ */
+export const sessionSettings = {
+  expiresIn: SESSION_DAYS * 24 * 60 * 60,
+  freshAge: RECENT_SIGN_IN_HOURS * 60 * 60,
+} satisfies BetterAuthOptions["session"];
+
+/**
+ * Lets a signed-in user delete their account. Deleting the user row deletes
+ * all their data too (`onDelete: Cascade`); Better Auth also ends their
+ * sessions and clears the cookie.
+ */
+export const deleteAccountSettings = {
+  deleteUser: { enabled: true },
+} satisfies BetterAuthOptions["user"];
 
 // Sign-in with a 6-digit email code. Shared by the app and the tests, so the
 // tests exercise the real settings.
@@ -211,7 +230,8 @@ function createAuth() {
     advanced: { database: { generateId: "uuid" } },
     // Serverless instances don't share memory, so counters live in Postgres.
     rateLimit: { storage: "database" },
-    session: { expiresIn: SESSION_DAYS * 24 * 60 * 60 },
+    session: sessionSettings,
+    user: deleteAccountSettings,
     hooks: signInCodeLimits(env.BETTER_AUTH_SECRET, {
       async allowCode(key) {
         const now = new Date();
