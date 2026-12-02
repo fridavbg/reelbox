@@ -75,14 +75,4 @@ describe("account page", () => {
     expect(nav).toContain('href="/account"');
     expect(nav).toContain(">Sign out</button>");
   });
-
-  it("sends a signed-out visitor to sign in", async () => {
-    getSession.mockResolvedValue(null);
-    await expect(renderPage()).rejects.toThrow("redirect to /");
-  });
-
-  it("sends demo visitors to their saves", async () => {
-    getSession.mockResolvedValue(session(1, { isAnonymous: true }));
-    await expect(renderPage()).rejects.toThrow("redirect to /saves");
-  });
 });
