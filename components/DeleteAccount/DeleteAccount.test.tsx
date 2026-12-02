@@ -10,10 +10,10 @@ import { offline } from "@/test/offline";
 
 const deleteUser = vi.fn();
 const signOut = vi.fn();
-const push = vi.fn();
-const replace = vi.fn();
+const loadPage = vi.fn();
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
+// A full page load, so Back can't show the deleted saves from memory.
+vi.mock("@/lib/load-page", () => ({ loadPage }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { deleteUser, signOut } }));
 
 const { DeleteAccount } = await import("./DeleteAccount");
@@ -56,7 +56,9 @@ describe("DeleteAccount", () => {
     confirm();
     expect(deleteUser).toHaveBeenCalledOnce();
     await vi.waitFor(() =>
-      expect(replace).toHaveBeenCalledWith("/?account=deleted"),
+      expect(loadPage).toHaveBeenCalledWith("/?account=deleted", {
+        replace: true,
+      }),
     );
   });
 
@@ -88,7 +90,7 @@ describe("DeleteAccount", () => {
         .getByRole("button", { name: "Yes, delete everything" })
         .getAttribute("aria-busy"),
     ).toBeNull();
-    expect(replace).not.toHaveBeenCalled();
+    expect(loadPage).not.toHaveBeenCalled();
   });
 
   it("says something went wrong when the call breaks unexpectedly", async () => {
@@ -124,6 +126,6 @@ describe("DeleteAccount", () => {
     signOut.mockResolvedValue({ data: {}, error: null });
     render(<DeleteAccount recentSignIn={false} />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith("/"));
   });
 });

@@ -1,11 +1,11 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/Button/Button";
 import { Toast } from "@/components/Toast/Toast";
 import { authCall } from "@/lib/auth-call";
 import { authClient } from "@/lib/auth-client";
+import { loadPage } from "@/lib/load-page";
 import {
   LEAVE_DEMO_FAILED,
   LEAVE_DEMO_UNEXPECTED,
@@ -34,7 +34,6 @@ type Props = {
 };
 
 export function SignOutButton({ demo = false, label }: Props) {
-  const router = useRouter();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
@@ -57,7 +56,8 @@ export function SignOutButton({ demo = false, label }: Props) {
       setLoading(false);
       return;
     }
-    router.push("/");
+    // A full page load, so Back can't show the signed-in pages from memory.
+    loadPage("/");
   }
 
   return (

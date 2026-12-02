@@ -11,9 +11,10 @@ import {
 
 const signOut = vi.fn();
 const deleteAnonymousUser = vi.fn();
-const push = vi.fn();
+const loadPage = vi.fn();
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+// A full page load, so Back can't show the signed-in pages from memory.
+vi.mock("@/lib/load-page", () => ({ loadPage }));
 vi.mock("@/lib/auth-client", () => ({
   authClient: { signOut, deleteAnonymousUser },
 }));
@@ -29,14 +30,14 @@ describe("SignOutButton", () => {
     signOut.mockResolvedValue({ data: {}, error: null });
     render(<SignOutButton />);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith("/"));
   });
 
   it("can say what signing out is for", async () => {
     signOut.mockResolvedValue({ data: {}, error: null });
     render(<SignOutButton label="Sign in again" />);
     fireEvent.click(screen.getByRole("button", { name: "Sign in again" }));
-    await vi.waitFor(() => expect(push).toHaveBeenCalledWith("/"));
+    await vi.waitFor(() => expect(loadPage).toHaveBeenCalledWith("/"));
   });
 
   it("stops loading, stays and says so when signing out fails", async () => {
@@ -48,7 +49,7 @@ describe("SignOutButton", () => {
 
     const button = await screen.findByRole("button", { name: "Sign out" });
     await vi.waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
-    expect(push).not.toHaveBeenCalled();
+    expect(loadPage).not.toHaveBeenCalled();
   });
 
   it("stops loading, stays and says so when leaving the demo fails", async () => {
@@ -61,7 +62,7 @@ describe("SignOutButton", () => {
 
     const button = await screen.findByRole("button", { name: "Leave demo" });
     await vi.waitFor(() => expect(button.getAttribute("aria-busy")).toBeNull());
-    expect(push).not.toHaveBeenCalled();
+    expect(loadPage).not.toHaveBeenCalled();
   });
 
   it("hides the message when trying again and when dismissed", async () => {

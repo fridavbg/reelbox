@@ -1,6 +1,5 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Alert } from "@/components/Alert/Alert";
 import { Button } from "@/components/Button/Button";
@@ -12,6 +11,7 @@ import {
 } from "@/lib/account-messages";
 import { authCall } from "@/lib/auth-call";
 import { authClient } from "@/lib/auth-client";
+import { loadPage } from "@/lib/load-page";
 import { failureMessage } from "@/lib/sign-in-messages";
 import styles from "./DeleteAccount.module.scss";
 
@@ -34,7 +34,6 @@ type Props = {
  * @returns The section.
  */
 export function DeleteAccount({ recentSignIn }: Props) {
-  const router = useRouter();
   const [step, setStep] = useState<Step>(recentSignIn ? "idle" : "stale");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
@@ -60,8 +59,9 @@ export function DeleteAccount({ recentSignIn }: Props) {
     setError(undefined);
     const { error: failed } = await authCall(() => authClient.deleteUser());
     if (!failed) {
-      // Replace, so Back doesn't return to a page for an account that's gone.
-      router.replace("/?account=deleted");
+      // A full page load, so Back can't show the deleted saves from memory,
+      // replacing this page, so Back doesn't return to it either.
+      loadPage("/?account=deleted", { replace: true });
       return;
     }
     setLoading(false);
