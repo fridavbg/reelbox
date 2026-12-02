@@ -7,6 +7,10 @@ $chip-height: 36px;
 
 // One row that scrolls sideways on small screens; wraps from tablet up.
 .chips {
+  // The containing block for each chip's visually hidden count, which is
+  // absolutely positioned. Without it the scroll area doesn't clip them, so
+  // the last ones stretch the page past the screen on phones.
+  position: relative;
   display: flex;
   gap: $space-2;
   margin: 0;
