@@ -69,4 +69,14 @@ describe("GET /api/health", () => {
       database: "unreachable",
     });
   });
+
+  it("answers 503 when the environment variables are invalid", async () => {
+    serverEnvMock.mockImplementation(() => {
+      throw new Error("Invalid environment variables: DATABASE_URL");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await GET(request(TOKEN));
+    expect(response.status).toBe(503);
+    expect(queryMock).not.toHaveBeenCalled();
+  });
 });
