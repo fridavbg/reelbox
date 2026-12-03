@@ -23,6 +23,9 @@ const serverEnvSchema = z
         .transform((value) => value.replace(/\s/g, ""))
         .optional(),
     ),
+    // The secret an uptime monitor sends to /api/health to check the
+    // database. Unset: the health check never queries it.
+    HEALTH_CHECK_TOKEN: emptyAsUnset(z.string().optional()),
   })
   .refine(
     (env) => Boolean(env.GMAIL_USER) === Boolean(env.GMAIL_APP_PASSWORD),
