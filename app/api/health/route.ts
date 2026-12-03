@@ -32,17 +32,18 @@ function isAllowed(sent: string | null, expected: string | undefined): boolean {
  *
  * @param request - The incoming request.
  * @returns `{ status: "ok" }`; with the right token also `database: "ok"`,
- *   or 503 if the database can't be reached.
+ *   or 503 if the database can't be reached or the environment is invalid.
  */
 export async function GET(request: Request) {
-  const expected = serverEnv().HEALTH_CHECK_TOKEN;
-  const sent = request.headers.get("x-health-check-token");
-
-  if (!isAllowed(sent, expected)) {
-    return Response.json({ status: "ok" });
-  }
-
+  // Reading the environment is inside the `try` too: invalid variables
+  // answer 503 like an unreachable database, instead of an unhandled 500.
   try {
+    const expected = serverEnv().HEALTH_CHECK_TOKEN;
+    const sent = request.headers.get("x-health-check-token");
+    if (!isAllowed(sent, expected)) {
+      return Response.json({ status: "ok" });
+    }
+
     await db().$queryRaw`select 1`;
     return Response.json({ status: "ok", database: "ok" });
   } catch (error) {
