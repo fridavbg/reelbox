@@ -50,6 +50,7 @@ Environment variables in Vercel (see `.env.example` for what each one is):
 | `BETTER_AUTH_SECRET`               | Its own secret                               | A different secret                   |
 | `BETTER_AUTH_URL`                  | The production URL                           | The production URL (only a fallback) |
 | `GMAIL_USER`, `GMAIL_APP_PASSWORD` | Gmail address and its Reelbox app password   | Same                                 |
+| `HEALTH_CHECK_TOKEN`               | Secret for the uptime monitor's health check | Not needed                           |
 
 Preview URLs change with every deployment. Sign-in follows the URL the request came in on, as long as it matches the allowed hosts in `lib/auth.ts`.
 
