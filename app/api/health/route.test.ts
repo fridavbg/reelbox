@@ -29,12 +29,20 @@ describe("GET /api/health", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  it("answers without a query when the token is wrong", async () => {
-    const response = await GET(request("wrong-secret"));
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ status: "ok" });
-    expect(queryMock).not.toHaveBeenCalled();
-  });
+  // A different length is refused before the comparison; the same length
+  // needs the comparison itself.
+  it.each([
+    ["a different length", "wrong-secret"],
+    ["the same length", "b-test-secret"],
+  ])(
+    "answers without a query when the token is wrong, with %s",
+    async (_length, token) => {
+      const response = await GET(request(token));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ status: "ok" });
+      expect(queryMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("never queries when no token is set on the server", async () => {
     serverEnvMock.mockReturnValue({});
