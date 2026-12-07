@@ -1,5 +1,5 @@
 import { gzipSync } from "node:zlib";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ImportConflictError,
   ImportRateLimitError,
@@ -20,6 +20,7 @@ import {
 } from "@/lib/import/import-settings";
 import { demoAnchor } from "@/lib/demo/demo-anchor";
 import { expectedSampleUpload } from "@/lib/demo/sample-export";
+import { SLOW_MS } from "@/lib/logger";
 
 const requireApiUserMock = vi.fn();
 const saveImportMock = vi.fn();
@@ -91,6 +92,7 @@ describe("POST /api/import", () => {
     saveImportMock.mockReset().mockResolvedValue(summary);
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.spyOn(console, "info").mockImplementation(() => {});
   });
 
   it("imports the upload for the signed-in user and answers with the summary", async () => {
@@ -200,5 +202,77 @@ describe("POST /api/import", () => {
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ error: IMPORT_FAILED });
     expect(console.error).toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/import: logging", () => {
+  /** The JSON lines written with one console method. */
+  const lines = (method: "info" | "warn" | "error") =>
+    vi
+      .mocked(console[method])
+      .mock.calls.map(([line]) => JSON.parse(line as string));
+
+  beforeEach(() => {
+    requireApiUserMock.mockReset().mockResolvedValue({ user });
+    saveImportMock.mockReset().mockResolvedValue(summary);
+    for (const method of ["info", "warn", "error"] as const) {
+      vi.spyOn(console, method).mockImplementation(() => {});
+    }
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("logs a success with the user, duration and counts", async () => {
+    await POST(gzipped(upload));
+    expect(lines("info")).toEqual([
+      {
+        level: "info",
+        event: "import.succeeded",
+        route: "/api/import",
+        scope: "user",
+        userId: user.id,
+        durationMs: expect.any(Number),
+        counts: summary,
+      },
+    ]);
+    expect(lines("warn")).toEqual([]);
+  });
+
+  it("logs a demo import with the demo scope", async () => {
+    requireApiUserMock.mockResolvedValue({ user: demoUser });
+    await POST(gzipped(sampleUpload()));
+    expect(lines("info")[0]).toMatchObject({
+      scope: "demo",
+      userId: demoUser.id,
+    });
+  });
+
+  it("warns when an import is slower than the limit", async () => {
+    const now = vi.spyOn(performance, "now");
+    now.mockReturnValueOnce(0).mockReturnValue(SLOW_MS + 1);
+    await POST(gzipped(upload));
+    expect(lines("warn")).toEqual([
+      expect.objectContaining({
+        event: "import.slow",
+        durationMs: SLOW_MS + 1,
+      }),
+    ]);
+  });
+
+  it("logs a failure with the error, never the user's email", async () => {
+    saveImportMock.mockRejectedValue(new Error("connection reset"));
+    await POST(gzipped(upload));
+    const written = vi.mocked(console.error).mock.calls[0][0] as string;
+    expect(JSON.parse(written)).toMatchObject({
+      event: "import.failed",
+      userId: user.id,
+      error: { message: "connection reset" },
+    });
+    expect(written).not.toContain(user.email);
+  });
+
+  it("logs nothing for an upload the user has to fix", async () => {
+    await POST(request("not gzip", "text/plain"));
+    expect([...lines("info"), ...lines("warn"), ...lines("error")]).toEqual([]);
   });
 });
