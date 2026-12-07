@@ -21,6 +21,7 @@ import {
 } from "@/lib/import/import-settings";
 import { readGzipJson } from "@/lib/import/read-gzip-json";
 import { saveImport } from "@/lib/import/save-import";
+import { log, SLOW_MS, startTimer, userFields } from "@/lib/logger";
 import { requireApiUser } from "@/lib/session";
 
 /**
@@ -42,8 +43,10 @@ const failure = (status: number, message: string) =>
  * @returns The summary counts, or `{ error }` with a status code.
  */
 export async function POST(request: Request) {
+  const elapsed = startTimer();
   const { user, response } = await requireApiUser();
   if (response) return response;
+  const context = { route: "/api/import", ...userFields(user) };
 
   const contentType = request.headers.get("content-type")?.split(";")[0];
   if (contentType?.trim() !== "application/gzip") {
@@ -73,7 +76,14 @@ export async function POST(request: Request) {
   if (!input) return failure(400, UPLOAD_UNREADABLE);
 
   try {
-    return Response.json(await saveImport(user.id, input));
+    const summary = await saveImport(user.id, input);
+    // Logged on success too: imports are rare and slow, so their durations
+    // are worth comparing. Only counts, never what was imported.
+    const durationMs = elapsed();
+    log.info("import.succeeded", { ...context, durationMs, counts: summary });
+    if (durationMs > SLOW_MS)
+      log.warn("import.slow", { ...context, durationMs });
+    return Response.json(summary);
   } catch (error) {
     if (error instanceof ImportConflictError) {
       return failure(409, IMPORT_ALREADY_RUNNING);
@@ -88,7 +98,7 @@ export async function POST(request: Request) {
     if (error instanceof LibraryFullError) {
       return failure(422, LIBRARY_FULL);
     }
-    console.error("Import failed", error);
+    log.error("import.failed", { ...context, durationMs: elapsed(), error });
     return failure(500, IMPORT_FAILED);
   }
 }
