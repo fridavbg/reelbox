@@ -29,19 +29,22 @@ type Level = "info" | "warn" | "error";
 export const SLOW_MS = 3000;
 
 /** Field names that are never written, compared in lowercase. */
-const SENSITIVE_KEYS = new Set([
-  "code",
-  "otp",
-  "cookie",
-  "cookies",
-  "headers",
-  "authorization",
-]);
+const SENSITIVE_KEYS = new Set(["code", "headers", "key"]);
 
-/** Field name endings that are never written, e.g. `userEmail`, `accessToken`. */
-const SENSITIVE_ENDING = /(email|token|password|secret)$/i;
+/**
+ * Words that make a field name sensitive wherever they appear, e.g.
+ * `userEmail`, `tokens`, `passwordHash`, `set-cookie`, `api_key`.
+ */
+const SENSITIVE_WORDS =
+  /email|token|password|secret|cookie|authorization|otp|api_?key/i;
 
-const EMAIL = /[^\s@<>"'(),;:]+@[^\s@<>"'(),;:]+\.[a-z]{2,}/gi;
+/**
+ * An email address, also URL-encoded (`%40`). Each part has a length limit,
+ * so a long text without spaces can't make the search slow. URL query
+ * characters (`?`, `=`, `&`) end an address, so a URL keeps its path.
+ */
+const EMAIL =
+  /[^\s@<>"'(),;:%?=&]{1,64}(?:@|%40)[^\s@<>"'(),;:%?=&]{1,253}\.[a-z]{2,24}/gi;
 
 /** How deep nested objects are followed, so a huge object can't flood the logs. */
 const MAX_DEPTH = 6;
@@ -52,7 +55,7 @@ const MAX_DEPTH = 6;
  * @param key - The field name.
  */
 function isSensitive(key: string): boolean {
-  return SENSITIVE_KEYS.has(key.toLowerCase()) || SENSITIVE_ENDING.test(key);
+  return SENSITIVE_KEYS.has(key.toLowerCase()) || SENSITIVE_WORDS.test(key);
 }
 
 /**
@@ -75,8 +78,13 @@ function clean(value: unknown, seen: WeakSet<object>, depth: number): unknown {
   seen.add(value);
   let copy: unknown;
   if (value instanceof Error) {
+    // `name`, `message` and `stack` aren't enumerable, so they're copied by
+    // hand. The error's own details, like Prisma's `code` and `meta`, are
+    // enumerable; an error's `code` is never a sign-in code, so it's kept.
+    const { code, ...details } = value as Error & { code?: unknown };
     copy = clean(
       {
+        ...details,
         name: value.name,
         message: value.message,
         stack: value.stack,
@@ -85,6 +93,9 @@ function clean(value: unknown, seen: WeakSet<object>, depth: number): unknown {
       seen,
       depth,
     );
+    if (typeof code === "string" || typeof code === "number") {
+      copy = { ...(copy as object), code };
+    }
   } else if (Array.isArray(value)) {
     copy = value.map((item) => clean(item, seen, depth + 1));
   } else if (value instanceof Date) {
@@ -110,8 +121,22 @@ function clean(value: unknown, seen: WeakSet<object>, depth: number): unknown {
  * @param fields - The context: route or action, user, duration, error.
  */
 function write(level: Level, event: string, fields: LogFields = {}): void {
-  const line = clean({ level, event, ...fields }, new WeakSet(), 0);
-  console[level](JSON.stringify(line));
+  try {
+    // `level` and `event` come first for reading, and are set again last,
+    // so a field with the same name can't replace them.
+    const line = clean(
+      Object.assign({ level, event }, fields, { level, event }),
+      new WeakSet(),
+      0,
+    );
+    console[level](JSON.stringify(line));
+  } catch {
+    // Logging must never break the request it describes, e.g. a field whose
+    // getter throws. The fields are left out: they're what failed.
+    console.error(
+      JSON.stringify({ level: "error", event: "log.failed", original: event }),
+    );
+  }
 }
 
 /** The server's logger. Use a fixed `event` name per kind of line. */

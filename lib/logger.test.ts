@@ -70,6 +70,54 @@ describe("log", () => {
     });
   });
 
+  it("keeps an error's own details, like Prisma's code and meta", () => {
+    const lines = capture("error");
+    const error = Object.assign(new Error("Unique constraint failed"), {
+      code: "P2002",
+      meta: { target: ["user_id", "shortcode"] },
+    });
+    log.error("import.failed", { error });
+    expect(lines()[0].error).toMatchObject({
+      code: "P2002",
+      meta: { target: ["user_id", "shortcode"] },
+    });
+  });
+
+  it("still drops sensitive details on an error", () => {
+    const lines = capture("error");
+    const error = Object.assign(new Error("Boom"), {
+      headers: { cookie: "session" },
+      token: "abc",
+    });
+    log.error("test", { error });
+    expect(lines()[0].error).not.toHaveProperty("headers");
+    expect(lines()[0].error).not.toHaveProperty("token");
+  });
+
+  it("never lets the fields change the level or event", () => {
+    const lines = capture("error");
+    log.error("import.failed", { level: "info", event: "other" });
+    expect(lines()[0]).toMatchObject({
+      level: "error",
+      event: "import.failed",
+    });
+  });
+
+  it("never throws, even when a field can't be read", () => {
+    const lines = capture("error");
+    const broken = {
+      get value() {
+        throw new Error("getter failed");
+      },
+    };
+    expect(() => log.error("import.failed", { broken })).not.toThrow();
+    expect(lines()[0]).toMatchObject({
+      level: "error",
+      event: "log.failed",
+      original: "import.failed",
+    });
+  });
+
   it("logs a thrown value that isn't an Error as is", () => {
     const lines = capture("error");
     log.error("import.failed", { error: "plain text" });
@@ -89,6 +137,16 @@ describe("log: personal data", () => {
     "headers",
     "password",
     "secret",
+    "emails",
+    "tokens",
+    "sessionToken",
+    "passwordHash",
+    "secretKey",
+    "apiKey",
+    "api_key",
+    "key",
+    "set-cookie",
+    "setCookie",
   ])("never writes a field named %s", (key) => {
     const lines = capture("info");
     log.info("test", { [key]: "value", nested: { [key]: "value" } });
@@ -121,6 +179,20 @@ describe("log: personal data", () => {
     expect(JSON.parse(written).error.message).toBe(
       "Unique constraint failed: [email]",
     );
+  });
+
+  it("replaces a URL-encoded email address", () => {
+    const lines = capture("info");
+    log.info("test", { url: "/api?email=anna%40example.com&x=1" });
+    expect(lines()[0].url).toBe("/api?email=[email]&x=1");
+  });
+
+  it("stays fast on a long text without spaces", () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const text = `${"a".repeat(40_000)}@${"b".repeat(40_000)}`;
+    const start = performance.now();
+    log.info("test", { text });
+    expect(performance.now() - start).toBeLessThan(200);
   });
 
   it("survives an object that refers to itself", () => {
