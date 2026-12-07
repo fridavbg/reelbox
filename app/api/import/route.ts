@@ -43,7 +43,6 @@ const failure = (status: number, message: string) =>
  * @returns The summary counts, or `{ error }` with a status code.
  */
 export async function POST(request: Request) {
-  const elapsed = startTimer();
   const { user, response } = await requireApiUser();
   if (response) return response;
   const context = { route: "/api/import", ...userFields(user) };
@@ -75,6 +74,9 @@ export async function POST(request: Request) {
   const input = parseImportRequest(body.value);
   if (!input) return failure(400, UPLOAD_UNREADABLE);
 
+  // Only the saving is timed: reading the upload depends on the user's
+  // connection, so it would make a fast server look slow.
+  const elapsed = startTimer();
   try {
     const summary = await saveImport(user.id, input);
     // Logged on success too: imports are rare and slow, so their durations

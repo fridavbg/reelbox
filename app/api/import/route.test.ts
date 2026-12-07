@@ -259,6 +259,22 @@ describe("POST /api/import: logging", () => {
     ]);
   });
 
+  it("times only the saving, not the sign-in check or upload", async () => {
+    let now = 0;
+    vi.spyOn(performance, "now").mockImplementation(() => now);
+    requireApiUserMock.mockImplementation(async () => {
+      now += 10_000;
+      return { user };
+    });
+    saveImportMock.mockImplementation(async () => {
+      now += 50;
+      return summary;
+    });
+    await POST(gzipped(upload));
+    expect(lines("info")[0].durationMs).toBe(50);
+    expect(lines("warn")).toEqual([]);
+  });
+
   it("logs a failure with the error, never the user's email", async () => {
     saveImportMock.mockRejectedValue(new Error("connection reset"));
     await POST(gzipped(upload));
