@@ -70,6 +70,19 @@ describe("GET /api/health", () => {
     });
   });
 
+  it("logs a failure without a user, with the route and error", async () => {
+    queryMock.mockRejectedValue(new Error("down"));
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    await GET(request(TOKEN));
+    expect(JSON.parse(error.mock.calls[0][0] as string)).toMatchObject({
+      level: "error",
+      event: "health.failed",
+      route: "/api/health",
+      scope: "anonymous",
+      error: { message: "down" },
+    });
+  });
+
   it("answers 503 when the environment variables are invalid", async () => {
     serverEnvMock.mockImplementation(() => {
       throw new Error("Invalid environment variables: DATABASE_URL");

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
+import { log, startTimer, userFields } from "@/lib/logger";
 import { requireUser } from "@/lib/session";
 import {
   parseAddTagInput,
@@ -35,6 +36,7 @@ export async function addTag(
   postId: unknown,
   name: unknown,
 ): Promise<TagResult> {
+  const elapsed = startTimer();
   const user = await requireUser();
   const input = parseAddTagInput(postId, name);
   if (!input) {
@@ -79,7 +81,12 @@ export async function addTag(
       skipDuplicates: true,
     });
   } catch (error) {
-    console.error("Failed to add a tag", error);
+    log.error("tags.add_failed", {
+      action: "addTag",
+      ...userFields(user),
+      durationMs: elapsed(),
+      error,
+    });
     return failed;
   }
   showTagChange();
@@ -114,6 +121,7 @@ export async function removeTag(
   postId: unknown,
   tagId: unknown,
 ): Promise<TagResult> {
+  const elapsed = startTimer();
   const user = await requireUser();
   const input = parseRemoveTagInput(postId, tagId);
   if (!input) return failed;
@@ -127,7 +135,12 @@ export async function removeTag(
       },
     });
   } catch (error) {
-    console.error("Failed to remove a tag", error);
+    log.error("tags.remove_failed", {
+      action: "removeTag",
+      ...userFields(user),
+      durationMs: elapsed(),
+      error,
+    });
     return failed;
   }
   showTagChange();
@@ -149,6 +162,7 @@ export async function ignoreSuggestion(
   postId: unknown,
   name: unknown,
 ): Promise<TagResult> {
+  const elapsed = startTimer();
   const user = await requireUser();
   // Any name a tag could have, existing ones included.
   const input = parseAddTagInput(postId, name);
@@ -166,7 +180,12 @@ export async function ignoreSuggestion(
       skipDuplicates: true,
     });
   } catch (error) {
-    console.error("Failed to ignore a suggestion", error);
+    log.error("tags.ignore_suggestion_failed", {
+      action: "ignoreSuggestion",
+      ...userFields(user),
+      durationMs: elapsed(),
+      error,
+    });
     return ignoreFailed;
   }
   showTagChange();

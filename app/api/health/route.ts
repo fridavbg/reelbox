@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
+import { log, SLOW_MS, startTimer, userFields } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,8 @@ function isAllowed(sent: string | null, expected: string | undefined): boolean {
  *   or 503 if the database can't be reached or the environment is invalid.
  */
 export async function GET(request: Request) {
+  const elapsed = startTimer();
+  const context = { route: "/api/health", ...userFields(null) };
   // Reading the environment is inside the `try` too: invalid variables
   // answer 503 like an unreachable database, instead of an unhandled 500.
   try {
@@ -45,9 +48,12 @@ export async function GET(request: Request) {
     }
 
     await db().$queryRaw`select 1`;
+    const durationMs = elapsed();
+    if (durationMs > SLOW_MS)
+      log.warn("health.slow", { ...context, durationMs });
     return Response.json({ status: "ok", database: "ok" });
   } catch (error) {
-    console.error("Health check failed", error);
+    log.error("health.failed", { ...context, durationMs: elapsed(), error });
     return Response.json(
       { status: "error", database: "unreachable" },
       { status: 503 },
