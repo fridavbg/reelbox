@@ -298,7 +298,10 @@ describe("daily cap on sign-in emails", () => {
       body: { code: DAILY_EMAIL_CAP },
     });
     expect(sent).toHaveLength(0);
-    expect(warn).toHaveBeenCalledWith("Daily sign-in email cap reached");
+    expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
+      level: "warn",
+      event: "auth.email_cap_reached",
+    });
   });
 
   it("doesn't use up a place when the per-email limit already refused", async () => {

@@ -231,3 +231,39 @@ describe("ignoreSuggestion", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
+
+describe("logging a failure", () => {
+  it.each([
+    ["addTag", "tags.add_failed", () => upsert, () => addTag(postId, "x")],
+    [
+      "removeTag",
+      "tags.remove_failed",
+      () => deleteMany,
+      () => removeTag(postId, tagId),
+    ],
+    [
+      "ignoreSuggestion",
+      "tags.ignore_suggestion_failed",
+      () => ignoreCreateMany,
+      () => ignoreSuggestion(postId, "x"),
+    ],
+  ])(
+    "logs %s's failure with the action, user and error",
+    async (action, event, mock, run) => {
+      mock().mockRejectedValue(new Error("connection lost"));
+      await run();
+      const line = JSON.parse(
+        vi.mocked(console.error).mock.calls[0][0] as string,
+      );
+      expect(line).toMatchObject({
+        level: "error",
+        event,
+        action,
+        scope: "user",
+        userId: user.id,
+        error: { name: "Error", message: "connection lost" },
+      });
+      expect(line.durationMs).toEqual(expect.any(Number));
+    },
+  );
+});

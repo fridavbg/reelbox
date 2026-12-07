@@ -17,6 +17,7 @@ import {
   reserveSignInEmail,
 } from "./email-rate-limit";
 import { serverEnv } from "./env";
+import { log } from "./logger";
 import {
   ALLOWED_ATTEMPTS,
   CODE_VALID_MINUTES,
@@ -221,7 +222,7 @@ export function signInCodeLimits(
       if (!(await limits.reserveEmail())) {
         // Logged, so a reached cap shows in the hosting logs: until it
         // frees up, nobody can sign in by email.
-        console.warn("Daily sign-in email cap reached");
+        log.warn("auth.email_cap_reached");
         // 503, not 429: it isn't this user's fault.
         throw new APIError("SERVICE_UNAVAILABLE", {
           message: "Sign-in emails are paused for now.",
@@ -232,10 +233,19 @@ export function signInCodeLimits(
   };
 }
 
-// Runs `task` after the response is sent, so the request doesn't wait for it,
-// and logs a failure instead of losing it.
-function afterResponse(failure: string, task: () => Promise<unknown>) {
-  after(() => task().catch((error) => console.error(failure, error)));
+/**
+ * Runs `task` after the response is sent, so the request doesn't wait for
+ * it, and logs a failure instead of losing it.
+ *
+ * @param action - The task's name in the log, e.g. `sendSignInCode`.
+ * @param task - The work to do.
+ */
+function afterResponse(action: string, task: () => Promise<unknown>) {
+  after(() =>
+    task().catch((error) =>
+      log.error("auth.background_task_failed", { action, error }),
+    ),
+  );
 }
 
 function createAuth() {
@@ -264,7 +274,7 @@ function createAuth() {
       async allowCode(key) {
         const now = new Date();
         const allowed = await consumeCodeRequest(db(), key, now);
-        afterResponse("Failed to delete old code request counts", () =>
+        afterResponse("deleteOldCodeRequests", () =>
           deleteOldCodeRequests(db(), now),
         );
         return allowed;
@@ -272,7 +282,7 @@ function createAuth() {
       async reserveEmail() {
         const now = new Date();
         const allowed = await reserveSignInEmail(db(), now);
-        afterResponse("Failed to delete old sign-in email counts", () =>
+        afterResponse("deleteOldSignInEmails", () =>
           deleteOldSignInEmails(db(), now),
         );
         return allowed;
@@ -284,7 +294,7 @@ function createAuth() {
         ...onDemoUserCreated(async (user) => {
           await seedDemoUser(user.id, demoAnchor(user.createdAt));
           // Old demo users are cleaned up whenever a new one starts.
-          afterResponse("Failed to delete expired demo users", () =>
+          afterResponse("deleteExpiredDemoUsers", () =>
             deleteExpiredDemoUsers(),
           );
         })?.user,
@@ -292,19 +302,17 @@ function createAuth() {
       },
       // After the response, so signing in doesn't wait for the cleanup.
       ...sessionPrivacyHooks((task) =>
-        afterResponse("Failed to delete expired sessions", task),
+        afterResponse("deleteExpiredSessions", task),
       ),
       ...verificationCleanupHooks((task) =>
-        afterResponse("Failed to delete expired sign-in codes", task),
+        afterResponse("deleteExpiredSignInCodes", task),
       ),
     },
     plugins: [
       signInCodePlugin((email, code) =>
         // Send after the response, so the response time is the same whether
         // or not the email belongs to an existing account.
-        afterResponse("Failed to send sign-in code", () =>
-          sendSignInCode(email, code),
-        ),
+        afterResponse("sendSignInCode", () => sendSignInCode(email, code)),
       ),
       demoPlugin(),
       // Lets server actions set the session cookie. Must be the last plugin.
