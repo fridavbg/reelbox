@@ -117,9 +117,9 @@ describe("failureMessage", () => {
 
   it("uses the caller's wait message for a 429 without a code", () => {
     const rateLimited = "Wait up to an hour.";
-    expect(
-      failureMessage({ status: 429 }, { ...messages, rateLimited }),
-    ).toBe(rateLimited);
+    expect(failureMessage({ status: 429 }, { ...messages, rateLimited })).toBe(
+      rateLimited,
+    );
   });
 
   it("points to email sign-in when the demo is full", () => {
