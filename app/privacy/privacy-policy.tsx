@@ -16,7 +16,7 @@ export function PrivacyPolicy() {
   const contact = <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>;
 
   return (
-    <Prose title="Privacy policy" updated="2026-12-02">
+    <Prose title="Privacy policy" updated="2026-12-16">
       <h2>Who runs Reelbox</h2>
       <p>
         Reelbox is a personal portfolio project by {OWNER_NAME}, not a company.
@@ -44,9 +44,16 @@ export function PrivacyPolicy() {
         </li>
         <li>
           <strong>Your IP address, briefly:</strong> to limit how often sign-in
-          codes can be requested, so no one can flood an inbox. These counters
-          expire within minutes and are cleaned up automatically. Legal basis:
-          keeping the service secure (GDPR article 6(1)(f)).
+          codes can be requested and demos started, so no one can flood an inbox
+          and the demo stays available. These counters expire within an hour and
+          are cleaned up automatically. Legal basis: keeping the service secure
+          (GDPR article 6(1)(f)).
+        </li>
+        <li>
+          <strong>Logs:</strong> errors, slow requests and finished imports are
+          logged with your account&apos;s ID, never your email address, to find
+          and fix problems. The logs are kept briefly by Vercel. Legal basis:
+          keeping the service running and secure (GDPR article 6(1)(f)).
         </li>
         <li>
           <strong>Demo accounts:</strong> &ldquo;Try the demo&rdquo; creates a

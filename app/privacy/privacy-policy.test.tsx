@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { demoRateLimitRules } from "@/lib/auth";
 import { DEMO_LIFETIME_HOURS } from "@/lib/demo/demo-settings";
 import {
   CODE_VALID_MINUTES,
@@ -36,6 +37,17 @@ describe("privacy policy", () => {
     expect(text).toContain(
       `a sign-in from the last ${RECENT_SIGN_IN_HOURS} hours`,
     );
+  });
+
+  it("says IP counters expire within an hour, the longest rate-limit window", () => {
+    expect(text).toContain("These counters expire within an hour");
+    expect(demoRateLimitRules["/sign-in/anonymous"].window).toBeLessThanOrEqual(
+      60 * 60,
+    );
+  });
+
+  it("says logs hold the account ID, never the email address", () => {
+    expect(text).toContain("ID, never your email address");
   });
 
   it("gives a way to contact the owner", () => {
