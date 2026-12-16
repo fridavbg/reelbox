@@ -9,6 +9,7 @@ import { authClient } from "@/lib/auth-client";
 import { DEMO_LIFETIME_HOURS } from "@/lib/demo/demo-settings";
 import {
   DEMO_FAILED,
+  DEMO_RATE_LIMITED,
   DEMO_UNEXPECTED,
   failureMessage,
 } from "@/lib/sign-in-messages";
@@ -34,6 +35,7 @@ export function DemoButton() {
       failureMessage(demoError, {
         connection: DEMO_FAILED,
         unexpected: DEMO_UNEXPECTED,
+        rateLimited: DEMO_RATE_LIMITED,
       }),
     );
     setLoading(false);
