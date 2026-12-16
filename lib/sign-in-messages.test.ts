@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { DEMO_FULL } from "./demo/demo-settings";
 import { DAILY_EMAIL_CAP, EMAIL_RATE_LIMITED } from "./sign-in-settings";
 import {
   DAILY_CAP_MESSAGE,
+  DEMO_FULL_MESSAGE,
   EMAIL_RATE_LIMITED_MESSAGE,
   RATE_LIMITED,
   SIGN_IN_CONNECTION_FAILED,
@@ -111,5 +113,19 @@ describe("failureMessage", () => {
     // Says it isn't the user's fault, and what to do instead.
     expect(DAILY_CAP_MESSAGE).toContain("for everyone");
     expect(DAILY_CAP_MESSAGE).toContain("try the demo");
+  });
+
+  it("uses the caller's wait message for a 429 without a code", () => {
+    const rateLimited = "Wait up to an hour.";
+    expect(
+      failureMessage({ status: 429 }, { ...messages, rateLimited }),
+    ).toBe(rateLimited);
+  });
+
+  it("points to email sign-in when the demo is full", () => {
+    expect(failureMessage({ code: DEMO_FULL, status: 503 }, messages)).toBe(
+      DEMO_FULL_MESSAGE,
+    );
+    expect(DEMO_FULL_MESSAGE).toContain("sign in with your email");
   });
 });

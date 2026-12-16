@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expiredDemoUsersFilter } from "./demo-users";
+import { activeDemoUsersFilter, expiredDemoUsersFilter } from "./demo-users";
 import { buildDemoData } from "./sample-data";
 
 const userId = "11111111-1111-4111-8111-111111111111";
@@ -73,6 +73,18 @@ describe("expired demo users", () => {
 
   it("matches demo users created more than 24 hours ago", () => {
     expect(expiredDemoUsersFilter(now).createdAt.lt).toEqual(
+      new Date("2026-10-04T12:00:00Z"),
+    );
+  });
+});
+
+describe("active demo users", () => {
+  it("only ever matches demo users", () => {
+    expect(activeDemoUsersFilter(now).isAnonymous).toBe(true);
+  });
+
+  it("matches demo users created in the last 24 hours", () => {
+    expect(activeDemoUsersFilter(now).createdAt.gte).toEqual(
       new Date("2026-10-04T12:00:00Z"),
     );
   });

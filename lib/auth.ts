@@ -7,7 +7,16 @@ import { after } from "next/server";
 import { z } from "zod";
 import { db } from "./db";
 import { demoAnchor } from "./demo/demo-anchor";
-import { deleteExpiredDemoUsers, seedDemoUser } from "./demo/demo-users";
+import {
+  DEMO_FULL,
+  DEMO_STARTS_PER_HOUR,
+  MAX_ACTIVE_DEMOS,
+} from "./demo/demo-settings";
+import {
+  countActiveDemoUsers,
+  deleteExpiredDemoUsers,
+  seedDemoUser,
+} from "./demo/demo-users";
 import { sendSignInCode } from "./email";
 import {
   consumeCodeRequest,
@@ -189,27 +198,52 @@ const codeRequestSchema = z.object({
   type: z.literal("sign-in"),
 });
 
-/** The limits a sign-in code request must pass, after Better Auth's per-IP limit. */
-export type SignInCodeLimits = {
+/** The limits a sign-in request must pass, after Better Auth's per-IP limit. */
+export type SignInLimits = {
   /** Per email address; gets the email's key (see `emailKey`), never the address. */
   allowCode: (key: string) => Promise<boolean>;
   /** The daily cap across all addresses; reserves a place when it allows. */
   reserveEmail: () => Promise<boolean>;
+  /** The cap on active demos. */
+  demoHasRoom: () => Promise<boolean>;
 };
+
+/**
+ * Per-IP limit on demo starts, replacing Better Auth's default for sign-in
+ * paths (3 per 10 seconds). Each demo is kept for a day, so the window is an
+ * hour. Better Auth keys the count by IP and path, so it doesn't share a
+ * count with email sign-in.
+ */
+export const demoRateLimitRules = {
+  "/sign-in/anonymous": { window: 60 * 60, max: DEMO_STARTS_PER_HOUR },
+} satisfies NonNullable<BetterAuthOptions["rateLimit"]>["customRules"];
 
 /**
  * Checks sign-in code requests against the per-email limit, then the daily
  * cap, so a request the per-email limit refuses never uses up a place under
- * the cap. Each refusal has its own `code`, which the form turns into its
- * message. Both checks run before Better Auth looks up the user, so the
- * refusal is the same whether or not the account exists.
+ * the cap. Both checks run before Better Auth looks up the user, so the
+ * refusal is the same whether or not the account exists. Demo starts are
+ * checked against the cap on active demos before the demo user is created.
+ * Each refusal has its own `code`, which the form turns into its message.
  */
-export function signInCodeLimits(
+export function signInLimits(
   secret: string,
-  limits: SignInCodeLimits,
+  limits: SignInLimits,
 ): BetterAuthOptions["hooks"] {
   return {
     before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/anonymous") {
+        if (!(await limits.demoHasRoom())) {
+          // Logged, so a full demo shows in the hosting logs.
+          log.warn("auth.demo_cap_reached");
+          // 503, not 429: it isn't this visitor's fault.
+          throw new APIError("SERVICE_UNAVAILABLE", {
+            message: "The demo is full right now.",
+            code: DEMO_FULL,
+          });
+        }
+        return;
+      }
       if (ctx.path !== "/email-otp/send-verification-otp") return;
       const request = codeRequestSchema.safeParse(ctx.body);
       if (!request.success) return;
@@ -267,10 +301,10 @@ function createAuth() {
     database: prismaAdapter(db(), { provider: "postgresql" }),
     advanced: { database: { generateId: "uuid" } },
     // Serverless instances don't share memory, so counters live in Postgres.
-    rateLimit: { storage: "database" },
+    rateLimit: { storage: "database", customRules: demoRateLimitRules },
     session: sessionSettings,
     user: deleteAccountSettings,
-    hooks: signInCodeLimits(env.BETTER_AUTH_SECRET, {
+    hooks: signInLimits(env.BETTER_AUTH_SECRET, {
       async allowCode(key) {
         const now = new Date();
         const allowed = await consumeCodeRequest(db(), key, now);
@@ -286,6 +320,11 @@ function createAuth() {
           deleteOldSignInEmails(db(), now),
         );
         return allowed;
+      },
+      // Approximate: two starts at the same moment can both see one place
+      // left. A few demos over the cap cost little, so no lock.
+      async demoHasRoom() {
+        return (await countActiveDemoUsers()) < MAX_ACTIVE_DEMOS;
       },
     }),
     databaseHooks: {

@@ -3,13 +3,15 @@ import { memoryAdapter, type MemoryDB } from "better-auth/adapters/memory";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   demoPlugin,
+  demoRateLimitRules,
   onDemoUserCreated,
-  signInCodeLimits,
-  type SignInCodeLimits,
+  signInLimits,
+  type SignInLimits,
   sessionPrivacyHooks,
   signInCodePlugin,
   verificationCleanupHooks,
 } from "./auth";
+import { DEMO_FULL, DEMO_STARTS_PER_HOUR } from "./demo/demo-settings";
 import { emailKey } from "./email-rate-limit";
 import {
   CODE_VALID_MINUTES,
@@ -22,9 +24,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const SECRET = "test-secret-that-is-at-least-32-chars";
 
 // Runs the real sign-in code settings against an in-memory database.
-// `limits` stand in for the per-email limit and the daily cap; by default
-// every request is allowed.
-function setup(limits: Partial<SignInCodeLimits> = {}) {
+// `limits` stand in for the per-email limit, the daily cap and the cap on
+// active demos; by default every request is allowed. Rate limits only apply
+// to HTTP requests (`auth.handler`), not to `auth.api` calls.
+function setup(limits: Partial<SignInLimits> = {}) {
   const sent: { email: string; code: string }[] = [];
   const seeded: { id: string; createdAt: Date }[] = [];
   // Cleanups the app runs after the response; tests await them instead.
@@ -47,9 +50,11 @@ function setup(limits: Partial<SignInCodeLimits> = {}) {
       ...sessionPrivacyHooks((task) => scheduled.push(task())),
       ...verificationCleanupHooks((task) => scheduled.push(task())),
     },
-    hooks: signInCodeLimits(SECRET, {
+    rateLimit: { enabled: true, customRules: demoRateLimitRules },
+    hooks: signInLimits(SECRET, {
       allowCode: async () => true,
       reserveEmail: async () => true,
+      demoHasRoom: async () => true,
       ...limits,
     }),
     plugins: [
@@ -431,5 +436,80 @@ describe("demo sign-in", () => {
       headers: new Headers({ cookie }),
     });
     expect(memory.user.map((user) => user.email)).toEqual([email]);
+  });
+});
+
+describe("per-IP limit on demo starts", () => {
+  // A demo start over HTTP, from the given IP address.
+  const startDemo = (auth: ReturnType<typeof setup>["auth"], ip: string) =>
+    auth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/anonymous", {
+        method: "POST",
+        headers: { "x-forwarded-for": ip },
+      }),
+    );
+
+  it(`allows ${DEMO_STARTS_PER_HOUR} starts an hour per IP, then refuses with 429`, async () => {
+    const { auth, memory } = setup();
+    for (let i = 0; i < DEMO_STARTS_PER_HOUR; i++) {
+      expect((await startDemo(auth, "203.0.113.1")).status).toBe(200);
+    }
+    expect((await startDemo(auth, "203.0.113.1")).status).toBe(429);
+    expect(memory.user).toHaveLength(DEMO_STARTS_PER_HOUR);
+  });
+
+  it("counts each IP separately", async () => {
+    const { auth } = setup();
+    for (let i = 0; i < DEMO_STARTS_PER_HOUR; i++) {
+      await startDemo(auth, "203.0.113.1");
+    }
+    expect((await startDemo(auth, "203.0.113.2")).status).toBe(200);
+  });
+
+  it("allows starts again after an hour", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { auth } = setup();
+      for (let i = 0; i <= DEMO_STARTS_PER_HOUR; i++) {
+        await startDemo(auth, "203.0.113.1");
+      }
+      vi.advanceTimersByTime(60 * 60 * 1000 + 1000);
+      expect((await startDemo(auth, "203.0.113.1")).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("cap on active demos", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("refuses with 503, creates no user and logs it when the cap is reached", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { auth, memory, seeded } = setup({ demoHasRoom: async () => false });
+    expect(
+      await auth.api.signInAnonymous().catch((error: unknown) => error),
+    ).toMatchObject({ statusCode: 503, body: { code: DEMO_FULL } });
+    expect(memory.user).toHaveLength(0);
+    expect(seeded).toHaveLength(0);
+    expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({
+      level: "warn",
+      event: "auth.demo_cap_reached",
+    });
+  });
+
+  it("starts the demo when there is room", async () => {
+    const demoHasRoom = vi.fn(async () => true);
+    const { auth, memory } = setup({ demoHasRoom });
+    await auth.api.signInAnonymous();
+    expect(demoHasRoom).toHaveBeenCalledOnce();
+    expect(memory.user).toHaveLength(1);
+  });
+
+  it("isn't checked for sign-in codes", async () => {
+    const demoHasRoom = vi.fn(async () => false);
+    const { requestCode } = setup({ demoHasRoom });
+    await requestCode(email);
+    expect(demoHasRoom).not.toHaveBeenCalled();
   });
 });

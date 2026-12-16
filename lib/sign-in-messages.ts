@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { NETWORK_ERROR, UNEXPECTED_ERROR } from "./auth-call";
+import { DEMO_FULL } from "./demo/demo-settings";
 import {
   CODE_VALID_MINUTES,
   DAILY_EMAIL_CAP,
@@ -30,6 +31,12 @@ export const EMAIL_RATE_LIMITED_MESSAGE =
 /** The daily cap on sign-in emails across all addresses was reached. */
 export const DAILY_CAP_MESSAGE =
   "Sign-in emails are paused for everyone right now. Try again tomorrow, or try the demo.";
+/** The per-IP limit on demo starts (10 an hour) refused a demo. */
+export const DEMO_RATE_LIMITED =
+  "Too many demo starts. Wait up to an hour, then try again.";
+/** The cap on active demos was reached. */
+export const DEMO_FULL_MESSAGE =
+  "The demo is full right now. Try again later, or sign in with your email.";
 export const SEND_FAILED =
   "We couldn't send the code. Check your connection and try again.";
 export const DEMO_FAILED =
@@ -86,17 +93,19 @@ const tooManyAttempts =
  *
  * @param failure - The call's error.
  * @param messages - What to say when the request failed (offline or a
- *   server error) and when something unexpected broke.
+ *   server error) and when something unexpected broke. `rateLimited`
+ *   replaces the default per-IP message, for a limit with a longer window.
  * @returns The message to show.
  */
 export function failureMessage(
   failure: SignInFailure,
-  messages: { connection: string; unexpected: string },
+  messages: { connection: string; unexpected: string; rateLimited?: string },
 ): string {
   // The code first: the per-IP and per-email limits are both a 429.
   if (failure.code === EMAIL_RATE_LIMITED) return EMAIL_RATE_LIMITED_MESSAGE;
   if (failure.code === DAILY_EMAIL_CAP) return DAILY_CAP_MESSAGE;
-  if (failure.status === 429) return RATE_LIMITED;
+  if (failure.code === DEMO_FULL) return DEMO_FULL_MESSAGE;
+  if (failure.status === 429) return messages.rateLimited ?? RATE_LIMITED;
   return failure.code === UNEXPECTED_ERROR
     ? messages.unexpected
     : messages.connection;
