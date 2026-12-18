@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { serverEnv } from "@/lib/env";
 import { log, SLOW_MS, startTimer, userFields } from "@/lib/logger";
@@ -6,7 +6,17 @@ import { log, SLOW_MS, startTimer, userFields } from "@/lib/logger";
 export const dynamic = "force-dynamic";
 
 /**
- * Whether the caller sent the health check's secret.
+ * A value's SHA-256 digest, always 32 bytes long.
+ *
+ * @param value - The text to hash.
+ * @returns The digest as a buffer.
+ */
+const sha256 = (value: string): Buffer =>
+  createHash("sha256").update(value).digest();
+
+/**
+ * Whether the caller sent the health check's secret. Both values are hashed
+ * first, so the comparison always runs on two buffers of the same length.
  *
  * @param sent - The header's value, or null if it wasn't sent.
  * @param expected - The secret from the environment, or undefined if unset.
@@ -16,14 +26,7 @@ function isAllowed(sent: string | null, expected: string | undefined): boolean {
   if (!sent || !expected) {
     return false;
   }
-  const expectedBuffer = Buffer.from(expected);
-  const sentBuffer = Buffer.from(sent);
-
-  if (expectedBuffer.length !== sentBuffer.length) {
-    return false;
-  }
-
-  return timingSafeEqual(expectedBuffer, sentBuffer);
+  return timingSafeEqual(sha256(sent), sha256(expected));
 }
 
 /**
