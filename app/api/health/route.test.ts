@@ -29,8 +29,7 @@ describe("GET /api/health", () => {
     expect(queryMock).not.toHaveBeenCalled();
   });
 
-  // A different length is refused before the comparison; the same length
-  // needs the comparison itself.
+  // Both lengths go through the same comparison of two hashes.
   it.each([
     ["a different length", "wrong-secret"],
     ["the same length", "b-test-secret"],
